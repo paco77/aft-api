@@ -186,7 +186,7 @@ class NutritionPlanController extends Controller
     public function index(Request $request)
     {
         $user = $request->user();
-        $query = NutritionPlan::with(['client', 'meals.foods'])->latest();
+        $query = NutritionPlan::with(['client', 'coach', 'meals.foods'])->latest();
 
         if ($user->role === 'coach') {
             $query->where('coach_id', $user->id);
@@ -200,11 +200,45 @@ class NutritionPlanController extends Controller
         }
 
         $plans = $query->get();
-        return response()->json($plans);
+        return response()->json($plans->map(fn($p) => $this->formatPlanResponse($p)));
+    }
+
+    /**
+     * Devuelve el plan de alimentación activo más reciente para el usuario móvil.
+     */
+    public function activePlan(Request $request)
+    {
+        $user = $request->user();
+        $query = NutritionPlan::with(['client', 'coach', 'meals.foods'])->latest();
+
+        if ($user->role === 'coach') {
+            $query->where('coach_id', $user->id);
+        } elseif ($user->isIndependent()) {
+            $query->where(function ($q) use ($user) {
+                $q->where('coach_id', $user->id)->orWhere('client_id', $user->id);
+            });
+        } else {
+            $query->where('client_id', $user->id);
+        }
+
+        $plan = $query->first();
+
+        if (!$plan) {
+            return response()->json(['message' => 'No hay planes de alimentación activos.'], 404);
+        }
+
+        return response()->json($this->formatPlanResponse($plan));
     }
 
     public function store(Request $request)
     {
+        // Soporte tanto para array directo 'meals' como para JSON string 'meals_data'
+        $mealsInput = $request->input('meals');
+        if (empty($mealsInput) && $request->filled('meals_data')) {
+            $mealsInput = json_decode($request->input('meals_data'), true);
+            $request->merge(['meals' => $mealsInput]);
+        }
+
         $validated = $request->validate([
             'client_id' => 'nullable|exists:users,id',
             'name' => 'required|string|max:255',
@@ -215,7 +249,7 @@ class NutritionPlanController extends Controller
             'weight' => 'nullable|numeric',
             'height' => 'nullable|numeric',
             'age' => 'nullable|integer',
-            'activity_level' => 'nullable|numeric',
+            'activity_level' => 'nullable|string',
             'formula' => 'nullable|string',
             'objective' => 'nullable|string',
             'caloric_adjustment' => 'nullable|numeric',
@@ -225,57 +259,74 @@ class NutritionPlanController extends Controller
             'total_fat' => 'nullable|numeric',
             'meals' => 'required|array',
             'meals.*.name' => 'required|string',
-            'meals.*.time' => 'nullable|date_format:H:i',
-            'meals.*.foods' => 'present|array',
-            'meals.*.foods.*.fatsecret_food_id' => 'nullable|string',
-            'meals.*.foods.*.name' => 'required|string',
-            'meals.*.foods.*.serving_size' => 'required|string',
-            'meals.*.foods.*.serving_unit' => 'required|string',
-            'meals.*.foods.*.calories' => 'required|numeric',
-            'meals.*.foods.*.protein' => 'required|numeric',
-            'meals.*.foods.*.carbs' => 'required|numeric',
-            'meals.*.foods.*.fat' => 'required|numeric',
+            'meals.*.time' => 'nullable|string',
+            'meals.*.foods' => 'nullable|array',
+            'meals.*.foods_option_1' => 'nullable|array',
+            'meals.*.foods_option_2' => 'nullable|array',
         ]);
 
-        // Independiente: el plan siempre es para sí mismo
-        if ($request->user()->isIndependent()) {
-            $validated['client_id'] = $request->user()->id;
+        $user = $request->user();
+
+        // Si es independiente o cliente sin coach_id especificado, asignarlo a sí mismo
+        if ($user->isIndependent() || empty($validated['client_id'])) {
+            $validated['client_id'] = $user->id;
         }
 
-        $plan = NutritionPlan::create([
-            'coach_id' => $request->user()->id,
-            'client_id' => $validated['client_id'] ?? null,
-            'name' => $validated['name'],
-            'description' => $validated['description'] ?? null,
-            'tdee' => $validated['tdee'] ?? null,
-            'target_calories' => $validated['target_calories'] ?? null,
-            'gender' => $validated['gender'] ?? null,
-            'weight' => $validated['weight'] ?? null,
-            'height' => $validated['height'] ?? null,
-            'age' => $validated['age'] ?? null,
-            'activity_level' => $validated['activity_level'] ?? null,
-            'formula' => $validated['formula'] ?? null,
-            'objective' => $validated['objective'] ?? null,
-            'caloric_adjustment' => $validated['caloric_adjustment'] ?? null,
-            'total_calories' => $validated['total_calories'] ?? null,
-            'total_protein' => $validated['total_protein'] ?? null,
-            'total_carbs' => $validated['total_carbs'] ?? null,
-            'total_fat' => $validated['total_fat'] ?? null,
-        ]);
-
-        foreach ($validated['meals'] as $mealData) {
-            $meal = $plan->meals()->create([
-                'name' => $mealData['name'],
-                'time' => $mealData['time'] ?? null,
-            ]);
-
-            foreach ($mealData['foods'] as $foodData) {
-                $foodData['fatsecret_food_id'] = $foodData['fatsecret_food_id'] ?? ('manual_' . uniqid());
-                $meal->foods()->create($foodData);
+        // Si el coach asigna a un cliente que no tenía coach, asociarlo
+        if ($user->role === 'coach' && !empty($validated['client_id']) && (int) $validated['client_id'] !== (int) $user->id) {
+            $client = \App\Models\User::find($validated['client_id']);
+            if ($client && is_null($client->coach_id)) {
+                $client->coach_id = $user->id;
+                $client->save();
             }
         }
 
-        return response()->json($plan->load('meals.foods'), 201);
+        // Calcular macronutrientes totales si no se especificaron
+        $sumCals = 0; $sumProt = 0; $sumCarbs = 0; $sumFat = 0;
+        foreach ($validated['meals'] as $m) {
+            $f1 = $m['foods'] ?? ($m['foods_option_1'] ?? []);
+            if (is_array($f1)) {
+                foreach ($f1 as $f) {
+                    $sumCals += (float) ($f['calories'] ?? 0);
+                    $sumProt += (float) ($f['protein'] ?? 0);
+                    $sumCarbs += (float) ($f['carbs'] ?? 0);
+                    $sumFat += (float) ($f['fat'] ?? 0);
+                }
+            }
+        }
+
+        $targetCalories = (int) round((float) ($validated['target_calories'] ?? $validated['total_calories'] ?? $sumCals));
+
+        $plan = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $user, $targetCalories, $sumProt, $sumCarbs, $sumFat) {
+            $createdPlan = NutritionPlan::create([
+                'coach_id' => $user->id,
+                'client_id' => $validated['client_id'],
+                'name' => $validated['name'],
+                'description' => $validated['description'] ?? null,
+                'tdee' => $validated['tdee'] ?? null,
+                'target_calories' => $targetCalories,
+                'total_calories' => $targetCalories,
+                'total_protein' => isset($validated['total_protein']) ? round((float) $validated['total_protein'], 2) : round($sumProt, 2),
+                'total_carbs' => isset($validated['total_carbs']) ? round((float) $validated['total_carbs'], 2) : round($sumCarbs, 2),
+                'total_fat' => isset($validated['total_fat']) ? round((float) $validated['total_fat'], 2) : round($sumFat, 2),
+                'gender' => $validated['gender'] ?? null,
+                'weight' => $validated['weight'] ?? null,
+                'height' => $validated['height'] ?? null,
+                'age' => $validated['age'] ?? null,
+                'activity_level' => $validated['activity_level'] ?? null,
+                'formula' => $validated['formula'] ?? null,
+                'objective' => $validated['objective'] ?? null,
+                'caloric_adjustment' => $validated['caloric_adjustment'] ?? null,
+            ]);
+
+            foreach ($validated['meals'] as $mealData) {
+                $this->saveMealWithFoods($createdPlan, $mealData);
+            }
+
+            return $createdPlan;
+        });
+
+        return response()->json($this->formatPlanResponse($plan), 201);
     }
 
     public function update(Request $request, string $id)
@@ -291,6 +342,12 @@ class NutritionPlanController extends Controller
             return response()->json(['message' => 'Unauthorized'], 403);
         }
 
+        $mealsInput = $request->input('meals');
+        if (empty($mealsInput) && $request->filled('meals_data')) {
+            $mealsInput = json_decode($request->input('meals_data'), true);
+            $request->merge(['meals' => $mealsInput]);
+        }
+
         $validated = $request->validate([
             'client_id' => 'nullable|exists:users,id',
             'name' => 'required|string|max:255',
@@ -301,7 +358,7 @@ class NutritionPlanController extends Controller
             'weight' => 'nullable|numeric',
             'height' => 'nullable|numeric',
             'age' => 'nullable|integer',
-            'activity_level' => 'nullable|numeric',
+            'activity_level' => 'nullable|string',
             'formula' => 'nullable|string',
             'objective' => 'nullable|string',
             'caloric_adjustment' => 'nullable|numeric',
@@ -311,64 +368,67 @@ class NutritionPlanController extends Controller
             'total_fat' => 'nullable|numeric',
             'meals' => 'required|array',
             'meals.*.name' => 'required|string',
-            'meals.*.time' => 'nullable|date_format:H:i',
-            'meals.*.foods' => 'present|array',
-            'meals.*.foods.*.fatsecret_food_id' => 'nullable|string',
-            'meals.*.foods.*.name' => 'required|string',
-            'meals.*.foods.*.serving_size' => 'required|string',
-            'meals.*.foods.*.serving_unit' => 'required|string',
-            'meals.*.foods.*.calories' => 'required|numeric',
-            'meals.*.foods.*.protein' => 'required|numeric',
-            'meals.*.foods.*.carbs' => 'required|numeric',
-            'meals.*.foods.*.fat' => 'required|numeric',
+            'meals.*.time' => 'nullable|string',
+            'meals.*.foods' => 'nullable|array',
+            'meals.*.foods_option_1' => 'nullable|array',
+            'meals.*.foods_option_2' => 'nullable|array',
         ]);
 
-        // Independiente: el plan siempre es para sí mismo
-        if ($request->user()->isIndependent()) {
-            $validated['client_id'] = $request->user()->id;
+        if ($user->isIndependent()) {
+            $validated['client_id'] = $user->id;
         }
 
-        $plan->update([
-            'client_id' => $validated['client_id'] ?? $plan->client_id,
-            'name' => $validated['name'],
-            'description' => $validated['description'] ?? null,
-            'tdee' => $validated['tdee'] ?? null,
-            'target_calories' => $validated['target_calories'] ?? null,
-            'gender' => $validated['gender'] ?? null,
-            'weight' => $validated['weight'] ?? null,
-            'height' => $validated['height'] ?? null,
-            'age' => $validated['age'] ?? null,
-            'activity_level' => $validated['activity_level'] ?? null,
-            'formula' => $validated['formula'] ?? null,
-            'objective' => $validated['objective'] ?? null,
-            'caloric_adjustment' => $validated['caloric_adjustment'] ?? null,
-            'total_calories' => $validated['total_calories'] ?? null,
-            'total_protein' => $validated['total_protein'] ?? null,
-            'total_carbs' => $validated['total_carbs'] ?? null,
-            'total_fat' => $validated['total_fat'] ?? null,
-        ]);
-
-        // Delete existing meals to replace them completely
-        $plan->meals()->delete();
-
-        foreach ($validated['meals'] as $mealData) {
-            $meal = $plan->meals()->create([
-                'name' => $mealData['name'],
-                'time' => $mealData['time'] ?? null,
-            ]);
-
-            foreach ($mealData['foods'] as $foodData) {
-                $foodData['fatsecret_food_id'] = $foodData['fatsecret_food_id'] ?? ('manual_' . uniqid());
-                $meal->foods()->create($foodData);
+        // Calcular macronutrientes totales si no se especificaron
+        $sumCals = 0; $sumProt = 0; $sumCarbs = 0; $sumFat = 0;
+        foreach ($validated['meals'] as $m) {
+            $f1 = $m['foods'] ?? ($m['foods_option_1'] ?? []);
+            if (is_array($f1)) {
+                foreach ($f1 as $f) {
+                    $sumCals += (float) ($f['calories'] ?? 0);
+                    $sumProt += (float) ($f['protein'] ?? 0);
+                    $sumCarbs += (float) ($f['carbs'] ?? 0);
+                    $sumFat += (float) ($f['fat'] ?? 0);
+                }
             }
         }
 
-        return response()->json($plan->load('meals.foods'), 200);
+        $targetCalories = (int) round((float) ($validated['target_calories'] ?? $validated['total_calories'] ?? $sumCals));
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($plan, $validated, $targetCalories, $sumProt, $sumCarbs, $sumFat) {
+            $plan->update([
+                'client_id' => $validated['client_id'] ?? $plan->client_id,
+                'name' => $validated['name'],
+                'description' => $validated['description'] ?? null,
+                'tdee' => $validated['tdee'] ?? null,
+                'target_calories' => $targetCalories,
+                'total_calories' => $targetCalories,
+                'total_protein' => isset($validated['total_protein']) ? round((float) $validated['total_protein'], 2) : round($sumProt, 2),
+                'total_carbs' => isset($validated['total_carbs']) ? round((float) $validated['total_carbs'], 2) : round($sumCarbs, 2),
+                'total_fat' => isset($validated['total_fat']) ? round((float) $validated['total_fat'], 2) : round($sumFat, 2),
+                'gender' => $validated['gender'] ?? null,
+                'weight' => $validated['weight'] ?? null,
+                'height' => $validated['height'] ?? null,
+                'age' => $validated['age'] ?? null,
+                'activity_level' => $validated['activity_level'] ?? null,
+                'formula' => $validated['formula'] ?? null,
+                'objective' => $validated['objective'] ?? null,
+                'caloric_adjustment' => $validated['caloric_adjustment'] ?? null,
+            ]);
+
+            // Reemplazar comidas anteriores
+            $plan->meals()->delete();
+
+            foreach ($validated['meals'] as $mealData) {
+                $this->saveMealWithFoods($plan, $mealData);
+            }
+        });
+
+        return response()->json($this->formatPlanResponse($plan->fresh()), 200);
     }
 
     public function show(Request $request, string $id)
     {
-        $plan = NutritionPlan::with(['client', 'meals.foods'])->findOrFail($id);
+        $plan = NutritionPlan::with(['client', 'coach', 'meals.foods'])->findOrFail($id);
         $user = $request->user();
 
         if (
@@ -379,7 +439,7 @@ class NutritionPlanController extends Controller
             return response()->json(['message' => 'Unauthorized'], 403);
         }
 
-        return response()->json($plan);
+        return response()->json($this->formatPlanResponse($plan));
     }
 
     public function destroy(Request $request, string $id)
@@ -397,5 +457,195 @@ class NutritionPlanController extends Controller
 
         $plan->delete();
         return response()->json(['message' => 'Plan deleted successfully.']);
+    }
+
+    /**
+     * Endpoint para validar y comparar 2 opciones de alimentos en tiempo real desde la app móvil.
+     */
+    public function compareOptionsPreview(Request $request)
+    {
+        $validated = $request->validate([
+            'foods' => 'nullable|array',
+            'foods_option_1' => 'nullable|array',
+            'foods_option_2' => 'nullable|array',
+        ]);
+
+        $foods1 = $validated['foods'] ?? ($validated['foods_option_1'] ?? []);
+        $foods2 = $validated['foods_option_2'] ?? [];
+
+        $calcTotals = function (array $foods) {
+            $cals = 0; $prot = 0; $carbs = 0; $fat = 0;
+            foreach ($foods as $f) {
+                $cals += (float) ($f['calories'] ?? 0);
+                $prot += (float) ($f['protein'] ?? 0);
+                $carbs += (float) ($f['carbs'] ?? 0);
+                $fat += (float) ($f['fat'] ?? 0);
+            }
+            return [
+                'calories' => round($cals, 2),
+                'protein' => round($prot, 2),
+                'carbs' => round($carbs, 2),
+                'fat' => round($fat, 2),
+                'count' => count($foods),
+            ];
+        };
+
+        $t1 = $calcTotals($foods1);
+        $t2 = $calcTotals($foods2);
+
+        $calcDiff = function ($val1, $val2) {
+            $base = max((float)$val1, (float)$val2);
+            if ($base <= 0) return 0.0;
+            return round((abs((float)$val1 - (float)$val2) / $base) * 100, 2);
+        };
+
+        $diffCal = $calcDiff($t1['calories'], $t2['calories']);
+        $diffProt = $calcDiff($t1['protein'], $t2['protein']);
+        $diffCarbs = $calcDiff($t1['carbs'], $t2['carbs']);
+        $diffFat = $calcDiff($t1['fat'], $t2['fat']);
+
+        $threshold = 10.0;
+        $hasOption2 = $t2['count'] > 0;
+        $isValid = (!$hasOption2 || $t1['count'] === 0) || (
+            $diffCal <= $threshold &&
+            $diffProt <= $threshold &&
+            $diffCarbs <= $threshold &&
+            $diffFat <= $threshold
+        );
+
+        return response()->json([
+            'option_1' => $t1,
+            'option_2' => $t2,
+            'threshold' => $threshold,
+            'has_option_2' => $hasOption2,
+            'diff' => [
+                'calories' => $diffCal,
+                'protein' => $diffProt,
+                'carbs' => $diffCarbs,
+                'fat' => $diffFat,
+            ],
+            'diff_calories' => $diffCal,
+            'diff_protein' => $diffProt,
+            'diff_carbs' => $diffCarbs,
+            'diff_fat' => $diffFat,
+            'is_valid' => $isValid,
+            'meets_rule' => $isValid,
+            'exceeded' => array_filter([
+                'calories' => $hasOption2 && $diffCal > $threshold,
+                'protein' => $hasOption2 && $diffProt > $threshold,
+                'carbs' => $hasOption2 && $diffCarbs > $threshold,
+                'fat' => $hasOption2 && $diffFat > $threshold,
+            ]),
+        ]);
+    }
+
+    /**
+     * Guarda una comida con sus alimentos en Opción 1 y Opción 2.
+     */
+    protected function saveMealWithFoods(NutritionPlan $plan, array $mealData): \App\Models\NutritionPlanMeal
+    {
+        $meal = $plan->meals()->create([
+            'name' => !empty($mealData['name']) ? trim($mealData['name']) : 'Comida',
+            'time' => !empty($mealData['time']) ? $mealData['time'] : null,
+        ]);
+
+        $foodsOpt1 = $mealData['foods'] ?? ($mealData['foods_option_1'] ?? []);
+        $foodsOpt2 = $mealData['foods_option_2'] ?? [];
+
+        // Guardar alimentos Opción 1
+        if (is_array($foodsOpt1)) {
+            foreach ($foodsOpt1 as $foodData) {
+                if (empty($foodData['name'])) continue;
+                $opt = isset($foodData['option']) ? (int) $foodData['option'] : 1;
+                $this->insertMealFood($meal, $foodData, $opt);
+            }
+        }
+
+        // Guardar alimentos Opción 2
+        if (is_array($foodsOpt2)) {
+            foreach ($foodsOpt2 as $foodData) {
+                if (empty($foodData['name'])) continue;
+                $this->insertMealFood($meal, $foodData, 2);
+            }
+        }
+
+        return $meal;
+    }
+
+    /**
+     * Inserta un alimento asignándole la opción correspondiente.
+     */
+    protected function insertMealFood(\App\Models\NutritionPlanMeal $meal, array $foodData, int $option = 1): void
+    {
+        $servingSize = isset($foodData['serving_size']) ? (string) $foodData['serving_size'] : '1';
+        $foodPayload = [
+            'fatsecret_food_id' => !empty($foodData['fatsecret_food_id']) ? (string) $foodData['fatsecret_food_id'] : 'manual_' . uniqid(),
+            'name' => trim((string) $foodData['name']),
+            'serving_size' => $servingSize,
+            'serving_unit' => !empty($foodData['serving_unit']) ? trim((string) $foodData['serving_unit']) : 'g',
+            'calories' => round((float) ($foodData['calories'] ?? 0), 2),
+            'protein' => round((float) ($foodData['protein'] ?? 0), 2),
+            'carbs' => round((float) ($foodData['carbs'] ?? 0), 2),
+            'fat' => round((float) ($foodData['fat'] ?? 0), 2),
+            'option' => $option,
+        ];
+
+        try {
+            $meal->foods()->create($foodPayload);
+        } catch (\Throwable $e) {
+            // Manejo de fracciones si serving_size en BD requiere formato numérico
+            if (str_contains($servingSize, '/')) {
+                $parts = preg_split('/\s+/', $servingSize);
+                $numericVal = 1.0;
+                if (count($parts) === 2 && str_contains($parts[1], '/')) {
+                    [$num, $den] = explode('/', $parts[1]) + [1, 1];
+                    $numericVal = (float) $parts[0] + ((float) $den > 0 ? ((float) $num / (float) $den) : 0);
+                } else {
+                    [$num, $den] = explode('/', $parts[0]) + [1, 1];
+                    $numericVal = (float) $den > 0 ? ((float) $num / (float) $den) : 1.0;
+                }
+                $foodPayload['serving_size'] = (string) round($numericVal, 2);
+            } else {
+                $foodPayload['serving_size'] = (string) ((float) $servingSize ?: 1);
+            }
+            $meal->foods()->create($foodPayload);
+        }
+    }
+
+    /**
+     * Estructura la respuesta JSON del plan de alimentación para que la app móvil
+     * pueda renderizar fácilmente las opciones separadas, totales y comparativas.
+     */
+    protected function formatPlanResponse(NutritionPlan $plan): array
+    {
+        $plan->loadMissing(['client', 'coach', 'meals.foods']);
+
+        $meals = $plan->meals->map(function ($meal) {
+            $comparison = $meal->compareOptions();
+            $foods1 = $meal->foods->filter(fn($f) => ($f->option ?? 1) == 1)->values();
+            $foods2 = $meal->foods->filter(fn($f) => ($f->option ?? 1) == 2)->values();
+
+            return [
+                'id' => $meal->id,
+                'nutrition_plan_id' => $meal->nutrition_plan_id,
+                'name' => $meal->name,
+                'time' => $meal->time,
+                'has_option_2' => $comparison['has_option_2'],
+                'meets_rule' => $comparison['meets_rule'],
+                'comparison' => $comparison,
+                'totals_option_1' => $comparison['option_1'],
+                'totals_option_2' => $comparison['option_2'],
+                'foods' => $meal->foods,
+                'foods_option_1' => $foods1,
+                'foods_option_2' => $foods2,
+                'created_at' => $meal->created_at,
+                'updated_at' => $meal->updated_at,
+            ];
+        });
+
+        $planData = $plan->toArray();
+        $planData['meals'] = $meals;
+
+        return $planData;
     }
 }

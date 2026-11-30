@@ -11,6 +11,7 @@ class MealFood extends Model
 
     protected $fillable = [
         'nutrition_plan_meal_id',
+        'option',
         'fatsecret_food_id',
         'name',
         'serving_size',
@@ -19,6 +20,15 @@ class MealFood extends Model
         'protein',
         'carbs',
         'fat',
+    ];
+
+    protected $casts = [
+        'option' => 'integer',
+        'calories' => 'float',
+        'protein' => 'float',
+        'carbs' => 'float',
+        'fat' => 'float',
+        'serving_size' => 'float',
     ];
 
     public function meal()

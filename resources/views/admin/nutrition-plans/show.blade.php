@@ -139,8 +139,16 @@
             <h2 class="text-xl font-bold text-gray-900 mb-4">Comidas del Día</h2>
             
             @forelse($nutritionPlan->meals as $meal)
+                @php
+                    $opt2Count = $meal->foodsOption2()->count();
+                    $foods1 = $opt2Count > 0 ? $meal->foodsOption1 : $meal->foods;
+                    $foods2 = $meal->foodsOption2;
+                    $totals1 = $meal->getTotalsForOption(1);
+                    $totals2 = $meal->getTotalsForOption(2);
+                    $comparison = $meal->compareOptions();
+                @endphp
                 <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden group hover:border-blue-200 transition-colors">
-                    <div class="px-6 py-4 bg-gray-50 border-b border-gray-100 flex justify-between items-center group-hover:bg-blue-50/50 transition-colors">
+                    <div class="px-6 py-4 bg-gray-50 border-b border-gray-100 flex justify-between items-center group-hover:bg-blue-50/50 transition-colors flex-wrap gap-2">
                         <div class="flex items-center gap-3">
                             <div class="w-10 h-10 rounded-full bg-white shadow-sm flex items-center justify-center text-blue-600">
                                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -152,43 +160,97 @@
                                 @endif
                             </div>
                         </div>
+
+                        @if($opt2Count > 0)
+                            <div class="flex items-center gap-2">
+                                @if($comparison['meets_rule'])
+                                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                        <span>✅</span> Menús Equivalentes (≤ 10%)
+                                    </span>
+                                @else
+                                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                                        <span>⚠️</span> Diferencia > 10%
+                                    </span>
+                                @endif
+                            </div>
+                        @endif
                     </div>
                     <div class="p-0">
-                        @if($meal->foods->count() > 0)
-                            <ul class="divide-y divide-gray-100">
-                                @foreach($meal->foods as $food)
-                                    <li class="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-gray-50/50">
-                                        <div class="flex-1">
-                                            <p class="font-semibold text-gray-900">{{ $food->name }}</p>
-                                            <p class="text-sm text-gray-500 mt-0.5">{{ is_numeric($food->serving_size) ? (float)$food->serving_size : $food->serving_size }} {{ $food->serving_unit }}</p>
-                                        </div>
-                                        <!-- Oculto por solicitud del usuario: 
-                                        <div class="flex items-center gap-4 text-sm bg-gray-50 px-4 py-2 rounded-lg">
-                                            <div class="text-center">
-                                                <p class="text-xs text-gray-500 font-medium">Cal</p>
-                                                <p class="font-bold text-gray-900">{{ $food->calories }}</p>
-                                            </div>
-                                            <div class="text-center">
-                                                <p class="text-xs text-blue-500 font-medium">Pro</p>
-                                                <p class="font-bold text-blue-900">{{ $food->protein }}g</p>
-                                            </div>
-                                            <div class="text-center">
-                                                <p class="text-xs text-orange-500 font-medium">Car</p>
-                                                <p class="font-bold text-orange-900">{{ $food->carbs }}g</p>
-                                            </div>
-                                            <div class="text-center">
-                                                <p class="text-xs text-yellow-600 font-medium">Gra</p>
-                                                <p class="font-bold text-yellow-900">{{ $food->fat }}g</p>
-                                            </div>
-                                        </div>
-                                        -->
-                                    </li>
-                                @endforeach
-                            </ul>
-                        @else
-                            <div class="px-6 py-8 text-center text-gray-500">
-                                <p>No hay alimentos registrados para esta comida.</p>
+                        @if($opt2Count > 0)
+                            <!-- Vista en 2 Opciones de Menú -->
+                            <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-gray-100">
+                                <!-- Opción 1 -->
+                                <div class="p-5 space-y-3">
+                                    <div class="flex items-center justify-between pb-2 border-b border-gray-100">
+                                        <span class="px-2.5 py-1 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">Opción 1</span>
+                                        <span class="text-xs font-bold text-slate-700">{{ round($totals1['calories']) }} kcal · P: {{ round($totals1['protein'], 1) }}g · C: {{ round($totals1['carbs'], 1) }}g · G: {{ round($totals1['fat'], 1) }}g</span>
+                                    </div>
+                                    <ul class="divide-y divide-gray-50">
+                                        @forelse($foods1 as $food)
+                                            <li class="py-2.5 flex justify-between items-center gap-3">
+                                                <div>
+                                                    <p class="font-semibold text-sm text-gray-900">{{ $food->name }}</p>
+                                                    <p class="text-xs text-gray-500">{{ is_numeric($food->serving_size) ? (float)$food->serving_size : $food->serving_size }} {{ $food->serving_unit }}</p>
+                                                </div>
+                                                <span class="text-xs font-semibold text-slate-600 bg-slate-50 px-2 py-0.5 rounded">{{ round($food->calories) }} kcal</span>
+                                            </li>
+                                        @empty
+                                            <li class="py-4 text-center text-xs text-gray-400 italic">Sin alimentos registrados</li>
+                                        @endforelse
+                                    </ul>
+                                </div>
+
+                                <!-- Opción 2 -->
+                                <div class="p-5 space-y-3 bg-slate-50/30">
+                                    <div class="flex items-center justify-between pb-2 border-b border-gray-100">
+                                        <span class="px-2.5 py-1 rounded-lg text-xs font-bold bg-purple-50 text-purple-700 border border-purple-100">Opción 2 (Alternativa)</span>
+                                        <span class="text-xs font-bold text-slate-700">{{ round($totals2['calories']) }} kcal · P: {{ round($totals2['protein'], 1) }}g · C: {{ round($totals2['carbs'], 1) }}g · G: {{ round($totals2['fat'], 1) }}g</span>
+                                    </div>
+                                    <ul class="divide-y divide-gray-50">
+                                        @forelse($foods2 as $food)
+                                            <li class="py-2.5 flex justify-between items-center gap-3">
+                                                <div>
+                                                    <p class="font-semibold text-sm text-gray-900">{{ $food->name }}</p>
+                                                    <p class="text-xs text-gray-500">{{ is_numeric($food->serving_size) ? (float)$food->serving_size : $food->serving_size }} {{ $food->serving_unit }}</p>
+                                                </div>
+                                                <span class="text-xs font-semibold text-slate-600 bg-slate-50 px-2 py-0.5 rounded">{{ round($food->calories) }} kcal</span>
+                                            </li>
+                                        @empty
+                                            <li class="py-4 text-center text-xs text-gray-400 italic">Sin alimentos registrados</li>
+                                        @endforelse
+                                    </ul>
+                                </div>
                             </div>
+
+                            <!-- Comparativa de Variación -->
+                            <div class="bg-gray-50/80 px-6 py-3 border-t border-gray-100 flex items-center justify-between flex-wrap gap-2 text-xs">
+                                <span class="font-semibold text-gray-600">Diferencias relativas entre opciones:</span>
+                                <div class="flex items-center gap-3 font-bold">
+                                    <span class="{{ $comparison['diff_calories'] > 10 ? 'text-rose-600' : 'text-emerald-700' }}">Δ Kcal: {{ $comparison['diff_calories'] }}%</span>
+                                    <span class="{{ $comparison['diff_protein'] > 10 ? 'text-rose-600' : 'text-emerald-700' }}">Δ Proteína: {{ $comparison['diff_protein'] }}%</span>
+                                    <span class="{{ $comparison['diff_carbs'] > 10 ? 'text-rose-600' : 'text-emerald-700' }}">Δ Carbos: {{ $comparison['diff_carbs'] }}%</span>
+                                    <span class="{{ $comparison['diff_fat'] > 10 ? 'text-rose-600' : 'text-emerald-700' }}">Δ Grasas: {{ $comparison['diff_fat'] }}%</span>
+                                </div>
+                            </div>
+                        @else
+                            <!-- Vista Estándar (1 Opción) -->
+                            @if($meal->foods->count() > 0)
+                                <ul class="divide-y divide-gray-100">
+                                    @foreach($meal->foods as $food)
+                                        <li class="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-gray-50/50">
+                                            <div class="flex-1">
+                                                <p class="font-semibold text-gray-900">{{ $food->name }}</p>
+                                                <p class="text-sm text-gray-500 mt-0.5">{{ is_numeric($food->serving_size) ? (float)$food->serving_size : $food->serving_size }} {{ $food->serving_unit }}</p>
+                                            </div>
+                                            <span class="text-xs font-semibold text-slate-600 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">{{ round($food->calories) }} kcal</span>
+                                        </li>
+                                    @endforeach
+                                </ul>
+                            @else
+                                <div class="px-6 py-8 text-center text-gray-500">
+                                    <p>No hay alimentos registrados para esta comida.</p>
+                                </div>
+                            @endif
                         @endif
                     </div>
                 </div>

@@ -401,17 +401,38 @@
                         <span class="flex items-center justify-center w-8 h-8 rounded-xl bg-purple-50 text-purple-600 font-bold text-sm border border-purple-100">04</span>
                         <div>
                             <h3 class="text-lg font-bold text-slate-900">Planificador de Tiempos de Comida</h3>
-                            <p class="text-xs text-slate-500">Modifica o añade platos, alimentos y gramajes</p>
+                            <p class="text-xs text-slate-500">Configura 2 opciones de menú por tiempo de comida con cálculo de equivalencia (±5%)</p>
                         </div>
                     </div>
 
-                    <button type="button" id="btn_add_meal"
-                        class="inline-flex items-center gap-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold px-4 py-2.5 rounded-xl border border-indigo-200/60 shadow-xs transition-all active:scale-95 text-sm">
-                        <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
-                        </svg>
-                        Añadir Tiempo de Comida
-                    </button>
+                    <!-- Selector de Cantidad de Tiempos de Comida -->
+                    <div class="flex items-center gap-2.5 flex-wrap">
+                        <span class="text-xs font-bold text-slate-600">Tiempos de Comida:</span>
+                        <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200/80 gap-1" id="quick_meal_buttons">
+                            <button type="button" class="btn-quick-meals px-3 py-1.5 text-xs font-bold rounded-lg transition-all text-slate-600 hover:text-slate-900 cursor-pointer" data-count="3">3</button>
+                            <button type="button" class="btn-quick-meals px-3 py-1.5 text-xs font-bold rounded-lg transition-all text-slate-600 hover:text-slate-900 cursor-pointer" data-count="4">4</button>
+                            <button type="button" class="btn-quick-meals px-3 py-1.5 text-xs font-bold rounded-lg transition-all bg-indigo-600 text-white shadow-xs cursor-pointer" data-count="5">5</button>
+                            <button type="button" class="btn-quick-meals px-3 py-1.5 text-xs font-bold rounded-lg transition-all text-slate-600 hover:text-slate-900 cursor-pointer" data-count="6">6</button>
+                        </div>
+                        <select id="select_meal_count" class="bg-white border border-slate-300 text-slate-700 text-xs font-bold rounded-xl px-2.5 py-1.5 focus:ring-2 focus:ring-indigo-500 cursor-pointer">
+                            <option value="1">1 tiempo</option>
+                            <option value="2">2 tiempos</option>
+                            <option value="3">3 tiempos</option>
+                            <option value="4">4 tiempos</option>
+                            <option value="5" selected>5 tiempos</option>
+                            <option value="6">6 tiempos</option>
+                            <option value="7">7 tiempos</option>
+                            <option value="8">8 tiempos</option>
+                        </select>
+                        <button type="button" id="btn_add_meal"
+                            class="inline-flex items-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold px-3 py-1.5 rounded-xl border border-indigo-200/60 shadow-xs transition-all active:scale-95 text-xs cursor-pointer"
+                            title="Añadir un tiempo de comida adicional manual">
+                            <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+                            </svg>
+                            + Tiempo
+                        </button>
+                    </div>
                 </div>
 
                 <div id="meals_container" class="space-y-5">
@@ -465,7 +486,10 @@
                         </svg>
                     </span>
                     <div>
-                        <h4 class="font-bold text-slate-900 text-base" id="modal_food_title">Añadir Alimento al Tiempo de Comida</h4>
+                        <div class="flex items-center gap-2">
+                            <h4 class="font-bold text-slate-900 text-base" id="modal_food_title">Añadir Alimento al Tiempo de Comida</h4>
+                            <span id="modal_option_badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-700 border border-indigo-200">Opción 1</span>
+                        </div>
                         <p class="text-xs text-slate-500">Consulta el catálogo nutricional por categoría o nombre y calcula sus macros automáticamente</p>
                     </div>
                 </div>
@@ -479,6 +503,7 @@
             <div class="p-6 space-y-5 max-h-[82vh] overflow-y-auto">
                 <input type="hidden" id="modal_meal_index">
                 <input type="hidden" id="modal_food_index">
+                <input type="hidden" id="modal_option_index" value="1">
                 <input type="hidden" id="modal_fatsecret_id">
 
                 <!-- BUSCADOR CATÁLOGO BASE DE DATOS NUTRICIONAL -->
@@ -727,6 +752,8 @@
             const btnCloseModal = document.getElementById('btn_close_modal');
             const modalMealIndex = document.getElementById('modal_meal_index');
             const modalFoodIndex = document.getElementById('modal_food_index');
+            const modalOptionIndex = document.getElementById('modal_option_index');
+            const modalOptionBadge = document.getElementById('modal_option_badge');
             const modalFoodTitle = document.getElementById('modal_food_title');
             const btnSaveFoodText = document.getElementById('btn_save_food_text');
             const modalFoodName = document.getElementById('modal_food_name');
@@ -766,6 +793,75 @@
                 window.meals = meals;
             }
 
+            const defaultMealNames = {
+                1: ['Comida 1'],
+                2: ['Comida 1', 'Comida 2'],
+                3: ['Desayuno', 'Comida', 'Cena'],
+                4: ['Desayuno', 'Almuerzo', 'Comida', 'Cena'],
+                5: ['Desayuno', 'Colación Matutina', 'Comida', 'Colación Vespertina', 'Cena'],
+                6: ['Desayuno', 'Media Mañana', 'Comida', 'Merienda', 'Cena', 'Colación Nocturna'],
+                7: ['Desayuno', 'Media Mañana', 'Comida', 'Merienda', 'Cena', 'Colación 1', 'Colación 2'],
+                8: ['Desayuno', 'Media Mañana', 'Almuerzo', 'Comida', 'Merienda', 'Pre-Entreno', 'Cena', 'Post-Cena'],
+            };
+
+            function syncMealCountControls(count) {
+                document.querySelectorAll('.btn-quick-meals').forEach(btn => {
+                    const c = parseInt(btn.getAttribute('data-count'));
+                    if (c === count) {
+                        btn.className = 'btn-quick-meals px-3 py-1.5 text-xs font-bold rounded-lg transition-all bg-indigo-600 text-white shadow-xs cursor-pointer';
+                    } else {
+                        btn.className = 'btn-quick-meals px-3 py-1.5 text-xs font-bold rounded-lg transition-all text-slate-600 hover:text-slate-900 cursor-pointer';
+                    }
+                });
+                const sel = document.getElementById('select_meal_count');
+                if (sel) {
+                    sel.value = String(count);
+                }
+            }
+
+            function setMealCount(targetCount) {
+                targetCount = Math.max(1, Math.min(8, parseInt(targetCount) || 5));
+                if (meals.length === 0) {
+                    const names = defaultMealNames[targetCount] || Array.from({length: targetCount}, (_, i) => `Comida ${i + 1}`);
+                    meals = names.map(name => ({
+                        name: name,
+                        time: '',
+                        active_option: 1,
+                        foods: [],
+                        foods_option_2: []
+                    }));
+                } else if (meals.length < targetCount) {
+                    const suggested = defaultMealNames[targetCount] || [];
+                    while (meals.length < targetCount) {
+                        const idx = meals.length;
+                        meals.push({
+                            name: suggested[idx] || `Comida ${idx + 1}`,
+                            time: '',
+                            active_option: 1,
+                            foods: [],
+                            foods_option_2: []
+                        });
+                    }
+                } else if (meals.length > targetCount) {
+                    const hasFoodsInRemoved = meals.slice(targetCount).some(m => (m.foods?.length > 0) || (m.foods_option_2?.length > 0));
+                    if (hasFoodsInRemoved) {
+                        if (!confirm(`Reducir a ${targetCount} tiempos de comida eliminará las comidas adicionales que contienen alimentos. ¿Deseas continuar?`)) {
+                            syncMealCountControls(meals.length);
+                            return;
+                        }
+                    }
+                    meals = meals.slice(0, targetCount);
+                }
+                syncMealCountControls(meals.length);
+                renderMeals();
+            }
+
+            function calcDiffPercent(v1, v2) {
+                const base = Math.max(v1, v2);
+                if (base <= 0) return 0;
+                return Math.round((Math.abs(v1 - v2) / base) * 1000) / 10;
+            }
+
             function renderMeals() {
                 mealsContainer.innerHTML = '';
 
@@ -778,40 +874,81 @@
                                 </svg>
                             </div>
                             <h4 class="text-sm font-bold text-slate-800">No hay tiempos de comida agregados</h4>
-                            <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">Haz clic en "Añadir Tiempo de Comida" para registrar alimentos.</p>
+                            <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">Selecciona arriba cuántos tiempos de comida deseas (3, 4, 5, 6...) para generarlos al instante.</p>
                         </div>`;
                     updateMealsData();
                     return;
                 }
 
-                let planTotalCals = 0, planTotalProt = 0, planTotalCarbs = 0, planTotalFat = 0;
+                let planTotalCalsOpt1 = 0, planTotalProtOpt1 = 0, planTotalCarbsOpt1 = 0, planTotalFatOpt1 = 0;
+                let planTotalCalsOpt2 = 0, planTotalProtOpt2 = 0, planTotalCarbsOpt2 = 0, planTotalFatOpt2 = 0;
+                let anyMealWarning = false;
 
                 meals.forEach((meal, mealIndex) => {
-                    let mealTotalCals = 0, mealProt = 0, mealCarbs = 0, mealFat = 0;
-                    if (meal.foods) {
-                        meal.foods.forEach(f => {
-                            ensureFoodBase(f);
-                            mealTotalCals += parseFloat(f.calories || 0);
-                            mealProt += parseFloat(f.protein || 0);
-                            mealCarbs += parseFloat(f.carbs || 0);
-                            mealFat += parseFloat(f.fat || 0);
-                        });
-                    }
+                    if (!meal.foods) meal.foods = [];
+                    if (!meal.foods_option_2) meal.foods_option_2 = [];
+                    if (!meal.active_option) meal.active_option = 1;
 
-                    planTotalCals += mealTotalCals;
-                    planTotalProt += mealProt;
-                    planTotalCarbs += mealCarbs;
-                    planTotalFat += mealFat;
+                    // Totales Opción 1
+                    let cals1 = 0, prot1 = 0, carbs1 = 0, fat1 = 0;
+                    meal.foods.forEach(f => {
+                        ensureFoodBase(f);
+                        cals1 += parseFloat(f.calories || 0);
+                        prot1 += parseFloat(f.protein || 0);
+                        carbs1 += parseFloat(f.carbs || 0);
+                        fat1 += parseFloat(f.fat || 0);
+                    });
 
+                    // Totales Opción 2
+                    let cals2 = 0, prot2 = 0, carbs2 = 0, fat2 = 0;
+                    meal.foods_option_2.forEach(f => {
+                        ensureFoodBase(f);
+                        cals2 += parseFloat(f.calories || 0);
+                        prot2 += parseFloat(f.protein || 0);
+                        carbs2 += parseFloat(f.carbs || 0);
+                        fat2 += parseFloat(f.fat || 0);
+                    });
+
+                    planTotalCalsOpt1 += cals1;
+                    planTotalProtOpt1 += prot1;
+                    planTotalCarbsOpt1 += carbs1;
+                    planTotalFatOpt1 += fat1;
+
+                    planTotalCalsOpt2 += (meal.foods_option_2.length > 0 ? cals2 : cals1);
+                    planTotalProtOpt2 += (meal.foods_option_2.length > 0 ? prot2 : prot1);
+                    planTotalCarbsOpt2 += (meal.foods_option_2.length > 0 ? carbs2 : carbs1);
+                    planTotalFatOpt2 += (meal.foods_option_2.length > 0 ? fat2 : fat1);
+
+                    const activeOpt = meal.active_option;
+                    const activeFoods = activeOpt === 2 ? meal.foods_option_2 : meal.foods;
+
+                    // Comparación de tolerancia (máximo 10% de diferencia)
+                    const diffCals = calcDiffPercent(cals1, cals2);
+                    const diffProt = calcDiffPercent(prot1, prot2);
+                    const diffCarbs = calcDiffPercent(carbs1, carbs2);
+                    const diffFat = calcDiffPercent(fat1, fat2);
+
+                    const hasOpt1 = meal.foods.length > 0;
+                    const hasOpt2 = meal.foods_option_2.length > 0;
+
+                    const calsExceeded = hasOpt1 && hasOpt2 && diffCals > 10.0;
+                    const protExceeded = hasOpt1 && hasOpt2 && diffProt > 10.0;
+                    const carbsExceeded = hasOpt1 && hasOpt2 && diffCarbs > 10.0;
+                    const fatExceeded = hasOpt1 && hasOpt2 && diffFat > 10.0;
+
+                    const hasExceeded = calsExceeded || protExceeded || carbsExceeded || fatExceeded;
+                    if (hasExceeded) anyMealWarning = true;
+
+                    // Renderizado de lista de alimentos de la opción activa
                     let foodsHtml = '';
-                    if (meal.foods && meal.foods.length > 0) {
-                        foodsHtml = `<ul class="divide-y divide-slate-100 border-t border-slate-100 mt-3">`;
-                        meal.foods.forEach((food, foodIndex) => {
+                    if (activeFoods && activeFoods.length > 0) {
+                        foodsHtml = `<ul class="divide-y divide-slate-100 border-t border-slate-100 mt-2">`;
+                        activeFoods.forEach((food, foodIndex) => {
                             ensureFoodBase(food);
                             foodsHtml += `
-                                <li class="py-2.5 px-3 rounded-xl hover:bg-slate-50 flex justify-between items-center group transition-colors gap-3" data-meal-idx="${mealIndex}" data-food-idx="${foodIndex}">
+                                <li class="py-2.5 px-3 rounded-xl hover:bg-slate-50 flex justify-between items-center group transition-colors gap-3" data-meal-idx="${mealIndex}" data-food-idx="${foodIndex}" data-opt="${activeOpt}">
                                     <div class="flex items-center gap-3 min-w-0">
-                                        <div class="w-2 h-2 rounded-full bg-indigo-500 shrink-0"></div>
+                                        <div class="w-2.5 h-2.5 rounded-full ${activeOpt === 1 ? 'bg-indigo-500' : 'bg-purple-500'} shrink-0"></div>
                                         <div class="min-w-0">
                                             <p class="font-bold text-sm text-slate-800 truncate">${food.name}</p>
                                             <div class="flex flex-wrap items-center gap-1.5 mt-1">
@@ -823,6 +960,7 @@
                                                         class="food-qty-input w-12 sm:w-14 text-xs font-bold text-slate-900 bg-transparent text-center border-0 p-0 focus:ring-0 focus:outline-none"
                                                         data-meal-idx="${mealIndex}" 
                                                         data-food-idx="${foodIndex}"
+                                                        data-opt="${activeOpt}"
                                                         title="Modificar cantidad de este alimento">
                                                     <span class="text-xs font-semibold text-slate-600 select-none">${food.serving_unit}</span>
                                                 </div>
@@ -842,10 +980,10 @@
                                         </div>
                                     </div>
                                     <div class="flex items-center gap-1.5 shrink-0">
-                                        <button type="button" class="btn-edit-food text-slate-400 hover:text-indigo-600 p-1.5 rounded-lg hover:bg-indigo-50 transition-colors cursor-pointer" data-meal-idx="${mealIndex}" data-food-idx="${foodIndex}" title="Modificar alimento / porción">
+                                        <button type="button" class="btn-edit-food text-slate-400 hover:text-indigo-600 p-1.5 rounded-lg hover:bg-indigo-50 transition-colors cursor-pointer" data-meal-idx="${mealIndex}" data-food-idx="${foodIndex}" data-opt="${activeOpt}" title="Modificar alimento / porción">
                                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg>
                                         </button>
-                                        <button type="button" class="btn-remove-food text-slate-300 hover:text-rose-500 p-1.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer" data-meal-idx="${mealIndex}" data-food-idx="${foodIndex}" title="Eliminar alimento">
+                                        <button type="button" class="btn-remove-food text-slate-300 hover:text-rose-500 p-1.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer" data-meal-idx="${mealIndex}" data-food-idx="${foodIndex}" data-opt="${activeOpt}" title="Eliminar alimento">
                                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
                                         </button>
                                     </div>
@@ -853,14 +991,90 @@
                         });
                         foodsHtml += `</ul>`;
                     } else {
-                        foodsHtml = `<div class="py-4 text-center text-xs text-slate-400 italic">Sin alimentos registrados en esta comida aún</div>`;
+                        foodsHtml = `<div class="py-4 text-center text-xs text-slate-400 italic">Sin alimentos registrados en la Opción ${activeOpt} aún ${activeOpt === 2 ? '(la Opción 2 es opcional)' : ''}</div>`;
+                    }
+
+                    // Renderizado del comparador de equivalencia (Opción 1 vs Opción 2)
+                    let comparisonHtml = '';
+                    if (hasOpt1 && hasOpt2) {
+                        if (hasExceeded) {
+                            let exceededList = [];
+                            if (calsExceeded) exceededList.push(`Calorías (Δ ${diffCals}%)`);
+                            if (protExceeded) exceededList.push(`Proteínas (Δ ${diffProt}%)`);
+                            if (carbsExceeded) exceededList.push(`Carbohidratos (Δ ${diffCarbs}%)`);
+                            if (fatExceeded) exceededList.push(`Grasas (Δ ${diffFat}%)`);
+
+                            comparisonHtml = `
+                                <div class="mt-3 p-3.5 rounded-xl bg-amber-50/90 border border-amber-300 text-amber-950 text-xs">
+                                    <div class="flex items-start gap-2.5">
+                                        <span class="text-amber-600 font-bold text-base shrink-0 leading-none">⚠️</span>
+                                        <div class="flex-1">
+                                            <div class="flex items-center justify-between flex-wrap gap-1">
+                                                <p class="font-bold text-amber-950">Advertencia al Coach: Variación mayor al 10% entre menús</p>
+                                                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-200 text-amber-900 uppercase">Ajustar Alimentos</span>
+                                            </div>
+                                            <p class="text-amber-800 text-[11px] mt-0.5">La diferencia entre Opción 1 y Opción 2 supera el 10% de tolerancia en: <strong>${exceededList.join(', ')}</strong>. Ajusta alimentos o porciones en cualquiera de las opciones para equilibrarlas.</p>
+                                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2 pt-2 border-t border-amber-200/70 text-center font-semibold">
+                                                <div class="p-1.5 rounded-lg ${calsExceeded ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-white/80 text-slate-700'}">
+                                                    <span class="block text-[10px] uppercase text-slate-500">Calorías</span>
+                                                    <span>${cals1.toFixed(0)} vs ${cals2.toFixed(0)}</span>
+                                                    <span class="block text-[10px] font-bold ${calsExceeded ? 'text-rose-600' : 'text-emerald-600'}">Δ ${diffCals}%</span>
+                                                </div>
+                                                <div class="p-1.5 rounded-lg ${protExceeded ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-white/80 text-slate-700'}">
+                                                    <span class="block text-[10px] uppercase text-slate-500">Proteína</span>
+                                                    <span>${prot1.toFixed(1)}g vs ${prot2.toFixed(1)}g</span>
+                                                    <span class="block text-[10px] font-bold ${protExceeded ? 'text-rose-600' : 'text-emerald-600'}">Δ ${diffProt}%</span>
+                                                </div>
+                                                <div class="p-1.5 rounded-lg ${carbsExceeded ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-white/80 text-slate-700'}">
+                                                    <span class="block text-[10px] uppercase text-slate-500">Carbos</span>
+                                                    <span>${carbs1.toFixed(1)}g vs ${carbs2.toFixed(1)}g</span>
+                                                    <span class="block text-[10px] font-bold ${carbsExceeded ? 'text-rose-600' : 'text-emerald-600'}">Δ ${diffCarbs}%</span>
+                                                </div>
+                                                <div class="p-1.5 rounded-lg ${fatExceeded ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-white/80 text-slate-700'}">
+                                                    <span class="block text-[10px] uppercase text-slate-500">Grasas</span>
+                                                    <span>${fat1.toFixed(1)}g vs ${fat2.toFixed(1)}g</span>
+                                                    <span class="block text-[10px] font-bold ${fatExceeded ? 'text-rose-600' : 'text-emerald-600'}">Δ ${diffFat}%</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>`;
+                        } else {
+                            comparisonHtml = `
+                                <div class="mt-3 p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs">
+                                    <div class="flex items-center justify-between flex-wrap gap-2">
+                                        <div class="flex items-center gap-2">
+                                            <span class="text-emerald-600 font-bold">✅</span>
+                                            <span class="font-bold text-emerald-950">Menús Equivalentes: Opción 1 y Opción 2 cumplen con la variación máxima del 10%</span>
+                                        </div>
+                                        <div class="flex items-center gap-2 text-[11px] font-semibold text-emerald-800">
+                                            <span>Δ Kcal: ${diffCals}%</span> &bull;
+                                            <span>Δ Pro: ${diffProt}%</span> &bull;
+                                            <span>Δ Car: ${diffCarbs}%</span> &bull;
+                                            <span>Δ Gra: ${diffFat}%</span>
+                                        </div>
+                                    </div>
+                                </div>`;
+                        }
+                    } else if (hasOpt1 && !hasOpt2) {
+                        comparisonHtml = `
+                            <div class="mt-3 p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-100 text-indigo-900 text-xs flex items-center justify-between flex-wrap gap-2">
+                                <div class="flex items-center gap-2">
+                                    <span class="text-indigo-500 font-bold">ℹ️</span>
+                                    <span class="text-slate-600">La <strong>Opción 2 es opcional</strong>. Si deseas ofrecer una alternativa equivalente (máx. 10% de variación), añade alimentos o copia la Opción 1.</span>
+                                </div>
+                                <button type="button" class="btn-copy-option text-[11px] font-bold text-indigo-700 hover:text-indigo-900 bg-white hover:bg-indigo-100 px-3 py-1 rounded-lg border border-indigo-200 shadow-2xs transition-all cursor-pointer" data-meal-idx="${mealIndex}">
+                                    Copiar Opción 1 a Opción 2
+                                </button>
+                            </div>`;
                     }
 
                     mealsContainer.innerHTML += `
-                        <div class="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs hover:border-indigo-200 transition-all">
-                            <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 pb-3">
+                        <div class="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs hover:border-indigo-200 transition-all space-y-3.5">
+                            <!-- Cabecera del tiempo de comida -->
+                            <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 pb-3 border-b border-slate-100">
                                 <div class="flex-1 mr-4 flex items-center gap-2.5">
-                                    <span class="p-2 rounded-xl bg-indigo-50 text-indigo-600">
+                                    <span class="p-2 rounded-xl bg-indigo-50 text-indigo-600 shrink-0">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
                                         </svg>
@@ -868,40 +1082,88 @@
                                     <input type="text" class="meal-name-input font-bold text-slate-900 border-b-2 border-dashed border-slate-200 hover:border-indigo-400 focus:border-indigo-600 bg-transparent py-1 px-1 focus:ring-0 w-full placeholder-slate-400 focus:outline-none transition-colors text-base" value="${meal.name ? meal.name : ''}" data-meal-idx="${mealIndex}" placeholder="Ej. Desayuno, Almuerzo, Merienda, Cena...">
                                 </div>
                                 <div class="flex items-center justify-between sm:justify-end gap-2 flex-wrap">
-                                    <div class="meal-macros-${mealIndex} flex items-center gap-1.5 text-[11px] font-bold">
-                                        <span class="meal-cals px-2 py-1 rounded-lg bg-slate-100 text-slate-800">${mealTotalCals.toFixed(0)} kcal</span>
-                                        <span class="meal-prot px-2 py-1 rounded-lg bg-blue-50 text-blue-700">P: ${mealProt.toFixed(1)}g</span>
-                                        <span class="meal-carbs px-2 py-1 rounded-lg bg-amber-50 text-amber-700">C: ${mealCarbs.toFixed(1)}g</span>
-                                        <span class="meal-fat px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700">G: ${mealFat.toFixed(1)}g</span>
+                                    <div class="flex items-center gap-1 bg-slate-50 px-2.5 py-1 rounded-xl border border-slate-200 text-xs">
+                                        <span class="text-slate-400 font-medium">Hora:</span>
+                                        <input type="time" class="meal-time-input bg-transparent border-0 p-0 text-slate-700 text-xs font-semibold focus:ring-0 cursor-pointer" value="${meal.time || ''}" data-meal-idx="${mealIndex}">
                                     </div>
-                                    <button type="button" class="btn-remove-meal text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer" data-meal-idx="${mealIndex}" title="Eliminar comida completa">
+                                    <button type="button" class="btn-remove-meal text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer" data-meal-idx="${mealIndex}" title="Eliminar tiempo de comida">
                                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
                                     </button>
                                 </div>
                             </div>
 
+                            <!-- Barra de Selección de Menús: Opción 1 vs Opción 2 -->
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/80 p-2.5 rounded-xl border border-slate-200/60">
+                                <div class="flex items-center gap-2">
+                                    <button type="button" class="btn-switch-option px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${activeOpt === 1 ? 'bg-indigo-600 text-white shadow-xs' : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200'}" data-meal-idx="${mealIndex}" data-opt="1">
+                                        <span>Opción 1</span>
+                                        <span class="text-[10px] px-1.5 py-0.5 rounded ${activeOpt === 1 ? 'bg-indigo-700 text-white' : 'bg-slate-100 text-slate-600'}">${cals1.toFixed(0)} kcal &bull; P: ${prot1.toFixed(0)}g</span>
+                                    </button>
+                                    <button type="button" class="btn-switch-option px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${activeOpt === 2 ? 'bg-purple-600 text-white shadow-xs' : 'bg-white text-slate-600 hover:text-slate-900 border border-slate-200'}" data-meal-idx="${mealIndex}" data-opt="2">
+                                        <span>Opción 2 <span class="text-[9px] font-normal opacity-85">(Opcional)</span></span>
+                                        <span class="text-[10px] px-1.5 py-0.5 rounded ${activeOpt === 2 ? 'bg-purple-700 text-white' : 'bg-slate-100 text-slate-600'}">${cals2.toFixed(0)} kcal &bull; P: ${prot2.toFixed(0)}g</span>
+                                    </button>
+                                </div>
+
+                                <div class="flex items-center gap-2">
+                                    <button type="button" class="btn-open-modal text-xs font-bold ${activeOpt === 1 ? 'text-indigo-600 bg-indigo-50 hover:bg-indigo-100' : 'text-purple-600 bg-purple-50 hover:bg-purple-100'} px-3.5 py-1.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs" data-meal-idx="${mealIndex}" data-opt="${activeOpt}">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                                        + Añadir Alimento a Opción ${activeOpt}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Lista de alimentos de la opción activa -->
                             ${foodsHtml}
 
-                            <div class="mt-4 pt-3 border-t border-slate-100 flex justify-center">
-                                <button type="button" class="btn-open-modal text-xs font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50/70 hover:bg-indigo-100 px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer" data-meal-idx="${mealIndex}">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
-                                    Añadir Alimento a esta comida
-                                </button>
-                            </div>
+                            <!-- Comparador de equivalencia (Opción 1 vs Opción 2 con regla del 10%) -->
+                            ${comparisonHtml}
                         </div>`;
                 });
 
+                // Resumen acumulado del plan (mostrando Opción 1 y Opción 2)
                 mealsContainer.innerHTML += `
-                    <div class="bg-slate-900 text-white rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-md">
-                        <div>
-                            <p class="text-[11px] font-bold uppercase tracking-wider text-indigo-300">Total Acumulado en Comidas</p>
-                            <p class="text-xs text-slate-400">Suma automática de todos los alimentos añadidos</p>
+                    <div class="bg-slate-900 text-white rounded-2xl p-5 flex flex-col gap-3 shadow-md">
+                        <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-white/10 pb-3">
+                            <div>
+                                <p class="text-[11px] font-bold uppercase tracking-wider text-indigo-300">Resumen Nutricional del Plan</p>
+                                <p class="text-xs text-slate-400">Totales diarios calculados por cada opción de menú</p>
+                            </div>
+                            ${anyMealWarning ? `
+                                <div class="px-3 py-1 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-bold flex items-center gap-1.5">
+                                    <span>⚠️</span>
+                                    <span>Hay comidas que superan el 10% de variación entre opciones</span>
+                                </div>` : `
+                                <div class="px-3 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5">
+                                    <span>✅</span>
+                                    <span>Opciones balanceadas</span>
+                                </div>`}
                         </div>
-                        <div class="flex flex-wrap items-center gap-2 text-xs font-bold">
-                            <span id="plan_total_cals" class="px-3 py-1.5 rounded-xl bg-white/10 text-white border border-white/15">${planTotalCals.toFixed(0)} kcal</span>
-                            <span id="plan_total_prot" class="px-3 py-1.5 rounded-xl bg-blue-500/20 text-blue-300 border border-blue-400/30">Proteína: ${planTotalProt.toFixed(1)} g</span>
-                            <span id="plan_total_carbs" class="px-3 py-1.5 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-400/30">Carbos: ${planTotalCarbs.toFixed(1)} g</span>
-                            <span id="plan_total_fat" class="px-3 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Grasas: ${planTotalFat.toFixed(1)} g</span>
+                        
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                            <div class="bg-white/5 rounded-xl p-3 border border-white/10">
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <span class="font-bold text-indigo-300 uppercase tracking-wider text-[11px]">Menú Completo: Opción 1</span>
+                                    <span id="plan_total_cals" class="font-bold text-white bg-indigo-600 px-2 py-0.5 rounded">${planTotalCalsOpt1.toFixed(0)} kcal</span>
+                                </div>
+                                <div class="flex items-center gap-3 text-slate-300 text-[11px]">
+                                    <span id="plan_total_prot">Proteína: <strong>${planTotalProtOpt1.toFixed(1)}g</strong></span>
+                                    <span id="plan_total_carbs">Carbos: <strong>${planTotalCarbsOpt1.toFixed(1)}g</strong></span>
+                                    <span id="plan_total_fat">Grasas: <strong>${planTotalFatOpt1.toFixed(1)}g</strong></span>
+                                </div>
+                            </div>
+
+                            <div class="bg-white/5 rounded-xl p-3 border border-white/10">
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <span class="font-bold text-purple-300 uppercase tracking-wider text-[11px]">Menú Completo: Opción 2</span>
+                                    <span class="font-bold text-white bg-purple-600 px-2 py-0.5 rounded">${planTotalCalsOpt2.toFixed(0)} kcal</span>
+                                </div>
+                                <div class="flex items-center gap-3 text-slate-300 text-[11px]">
+                                    <span>Proteína: <strong>${planTotalProtOpt2.toFixed(1)}g</strong></span>
+                                    <span>Carbos: <strong>${planTotalCarbsOpt2.toFixed(1)}g</strong></span>
+                                    <span>Grasas: <strong>${planTotalFatOpt2.toFixed(1)}g</strong></span>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 `;
@@ -1274,20 +1536,51 @@
             }
 
             function attachMealEventListeners() {
+                // Alternar entre Opción 1 y Opción 2 dentro de un tiempo de comida
+                document.querySelectorAll('.btn-switch-option').forEach(btn => {
+                    btn.addEventListener('click', function () {
+                        const mIdx = parseInt(this.getAttribute('data-meal-idx'));
+                        const opt = parseInt(this.getAttribute('data-opt')) || 1;
+                        if (meals[mIdx]) {
+                            meals[mIdx].active_option = opt;
+                            renderMeals();
+                        }
+                    });
+                });
+
+                // Copiar Opción 1 a Opción 2
+                document.querySelectorAll('.btn-copy-option').forEach(btn => {
+                    btn.addEventListener('click', function () {
+                        const mIdx = parseInt(this.getAttribute('data-meal-idx'));
+                        if (meals[mIdx] && meals[mIdx].foods && meals[mIdx].foods.length > 0) {
+                            meals[mIdx].foods_option_2 = JSON.parse(JSON.stringify(meals[mIdx].foods));
+                            meals[mIdx].active_option = 2;
+                            renderMeals();
+                        }
+                    });
+                });
+
+                // Eliminar tiempo de comida completo
                 document.querySelectorAll('.btn-remove-meal').forEach(btn => {
                     btn.addEventListener('click', function () {
                         const idx = parseInt(this.getAttribute('data-meal-idx'));
                         meals.splice(idx, 1);
+                        syncMealCountControls(meals.length);
                         renderMeals();
                     });
                 });
 
+                // Eliminar alimento de la opción activa
                 document.querySelectorAll('.btn-remove-food').forEach(btn => {
                     btn.addEventListener('click', function () {
                         const mIdx = parseInt(this.getAttribute('data-meal-idx'));
                         const fIdx = parseInt(this.getAttribute('data-food-idx'));
-                        meals[mIdx].foods.splice(fIdx, 1);
-                        renderMeals();
+                        const opt = parseInt(this.getAttribute('data-opt')) || 1;
+                        const targetFoods = opt === 2 ? meals[mIdx]?.foods_option_2 : meals[mIdx]?.foods;
+                        if (targetFoods && targetFoods[fIdx] !== undefined) {
+                            targetFoods.splice(fIdx, 1);
+                            renderMeals();
+                        }
                     });
                 });
 
@@ -1296,7 +1589,9 @@
                     input.addEventListener('input', function () {
                         const mIdx = parseInt(this.getAttribute('data-meal-idx'));
                         const fIdx = parseInt(this.getAttribute('data-food-idx'));
-                        const food = meals[mIdx]?.foods?.[fIdx];
+                        const opt = parseInt(this.getAttribute('data-opt')) || 1;
+                        const targetFoods = opt === 2 ? meals[mIdx]?.foods_option_2 : meals[mIdx]?.foods;
+                        const food = targetFoods?.[fIdx];
                         if (!food) return;
 
                         ensureFoodBase(food);
@@ -1330,47 +1625,6 @@
                             if (fatEl) fatEl.textContent = `G: ${food.fat.toFixed(1)}g`;
                         }
 
-                        // Recalcular totales de esta comida
-                        let mCals = 0, mProt = 0, mCarbs = 0, mFat = 0;
-                        (meals[mIdx].foods || []).forEach(f => {
-                            mCals += parseFloat(f.calories || 0);
-                            mProt += parseFloat(f.protein || 0);
-                            mCarbs += parseFloat(f.carbs || 0);
-                            mFat += parseFloat(f.fat || 0);
-                        });
-
-                        const mMacroContainer = document.querySelector(`.meal-macros-${mIdx}`);
-                        if (mMacroContainer) {
-                            const mcEl = mMacroContainer.querySelector('.meal-cals');
-                            const mpEl = mMacroContainer.querySelector('.meal-prot');
-                            const mcbEl = mMacroContainer.querySelector('.meal-carbs');
-                            const mfEl = mMacroContainer.querySelector('.meal-fat');
-                            if (mcEl) mcEl.textContent = `${mCals.toFixed(0)} kcal`;
-                            if (mpEl) mpEl.textContent = `P: ${mProt.toFixed(1)}g`;
-                            if (mcbEl) mcbEl.textContent = `C: ${mCarbs.toFixed(1)}g`;
-                            if (mfEl) mfEl.textContent = `G: ${mFat.toFixed(1)}g`;
-                        }
-
-                        // Recalcular totales generales del plan
-                        let pCals = 0, pProt = 0, pCarbs = 0, pFat = 0;
-                        meals.forEach(m => {
-                            (m.foods || []).forEach(f => {
-                                pCals += parseFloat(f.calories || 0);
-                                pProt += parseFloat(f.protein || 0);
-                                pCarbs += parseFloat(f.carbs || 0);
-                                pFat += parseFloat(f.fat || 0);
-                            });
-                        });
-
-                        const ptCals = document.getElementById('plan_total_cals');
-                        const ptProt = document.getElementById('plan_total_prot');
-                        const ptCarbs = document.getElementById('plan_total_carbs');
-                        const ptFat = document.getElementById('plan_total_fat');
-                        if (ptCals) ptCals.textContent = `${pCals.toFixed(0)} kcal`;
-                        if (ptProt) ptProt.textContent = `Proteína: ${pProt.toFixed(1)} g`;
-                        if (ptCarbs) ptCarbs.textContent = `Carbos: ${pCarbs.toFixed(1)} g`;
-                        if (ptFat) ptFat.textContent = `Grasas: ${pFat.toFixed(1)} g`;
-
                         updateMealsData();
                     });
 
@@ -1391,15 +1645,25 @@
                     btn.addEventListener('click', function () {
                         const mIdx = parseInt(this.getAttribute('data-meal-idx'));
                         const fIdx = parseInt(this.getAttribute('data-food-idx'));
-                        const food = meals[mIdx]?.foods?.[fIdx];
+                        const opt = parseInt(this.getAttribute('data-opt')) || 1;
+                        const targetFoods = opt === 2 ? meals[mIdx]?.foods_option_2 : meals[mIdx]?.foods;
+                        const food = targetFoods?.[fIdx];
                         if (!food) return;
 
                         ensureFoodBase(food);
 
                         modalMealIndex.value = mIdx;
                         modalFoodIndex.value = fIdx;
+                        modalOptionIndex.value = opt;
 
-                        if (modalFoodTitle) modalFoodTitle.textContent = 'Modificar Cantidad / Alimento';
+                        if (modalOptionBadge) {
+                            modalOptionBadge.textContent = `Opción ${opt}`;
+                            modalOptionBadge.className = opt === 2
+                                ? 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-100 text-purple-700 border border-purple-200'
+                                : 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-700 border border-indigo-200';
+                        }
+
+                        if (modalFoodTitle) modalFoodTitle.textContent = `Modificar Alimento (Opción ${opt})`;
                         if (btnSaveFoodText) btnSaveFoodText.textContent = 'Guardar Cambios';
 
                         modalFoodName.value = food.name;
@@ -1430,24 +1694,47 @@
                 document.querySelectorAll('.meal-name-input').forEach(input => {
                     input.addEventListener('input', function () {
                         const mIdx = parseInt(this.getAttribute('data-meal-idx'));
-                        meals[mIdx].name = this.value;
-                        updateMealsData();
+                        if (meals[mIdx]) {
+                            meals[mIdx].name = this.value;
+                            updateMealsData();
+                        }
                     });
                     input.addEventListener('change', function () {
                         const mIdx = parseInt(this.getAttribute('data-meal-idx'));
-                        meals[mIdx].name = this.value;
-                        updateMealsData();
+                        if (meals[mIdx]) {
+                            meals[mIdx].name = this.value;
+                            updateMealsData();
+                        }
+                    });
+                });
+
+                document.querySelectorAll('.meal-time-input').forEach(input => {
+                    input.addEventListener('change', function () {
+                        const mIdx = parseInt(this.getAttribute('data-meal-idx'));
+                        if (meals[mIdx]) {
+                            meals[mIdx].time = this.value;
+                            updateMealsData();
+                        }
                     });
                 });
 
                 document.querySelectorAll('.btn-open-modal').forEach(btn => {
                     btn.addEventListener('click', function () {
                         const idx = parseInt(this.getAttribute('data-meal-idx'));
+                        const opt = parseInt(this.getAttribute('data-opt')) || 1;
                         modalMealIndex.value = idx;
                         modalFoodIndex.value = '';
+                        modalOptionIndex.value = opt;
 
-                        if (modalFoodTitle) modalFoodTitle.textContent = 'Añadir Alimento al Tiempo de Comida';
-                        if (btnSaveFoodText) btnSaveFoodText.textContent = 'Añadir a la Comida';
+                        if (modalOptionBadge) {
+                            modalOptionBadge.textContent = `Opción ${opt}`;
+                            modalOptionBadge.className = opt === 2
+                                ? 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-100 text-purple-700 border border-purple-200'
+                                : 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-700 border border-indigo-200';
+                        }
+
+                        if (modalFoodTitle) modalFoodTitle.textContent = `Añadir Alimento a Opción ${opt}`;
+                        if (btnSaveFoodText) btnSaveFoodText.textContent = `Añadir a Opción ${opt}`;
 
                         currentSelectedDbFood = null;
                         delete modalFoodQty.dataset.baseQty;
@@ -1503,7 +1790,15 @@
             modalFoodQty.addEventListener('input', recalculateMacros);
 
             btnAddMeal.addEventListener('click', function () {
-                meals.push({ name: '', foods: [] });
+                const nextIdx = meals.length + 1;
+                meals.push({
+                    name: `Comida ${nextIdx}`,
+                    time: '',
+                    active_option: 1,
+                    foods: [],
+                    foods_option_2: []
+                });
+                syncMealCountControls(meals.length);
                 renderMeals();
             });
 
@@ -1515,8 +1810,9 @@
 
             btnSaveFood.addEventListener('click', function () {
                 const idx = parseInt(modalMealIndex.value);
-                if (isNaN(idx)) return;
+                if (isNaN(idx) || !meals[idx]) return;
 
+                const opt = parseInt(modalOptionIndex.value) || 1;
                 const name = modalFoodName.value.trim();
                 if (!name) { alert('Selecciona o ingresa un nombre para el alimento.'); return; }
 
@@ -1538,14 +1834,18 @@
                 };
 
                 if (!meals[idx].foods) meals[idx].foods = [];
+                if (!meals[idx].foods_option_2) meals[idx].foods_option_2 = [];
 
+                const targetFoods = opt === 2 ? meals[idx].foods_option_2 : meals[idx].foods;
                 const foodIdxStr = modalFoodIndex.value;
                 if (foodIdxStr !== '' && !isNaN(parseInt(foodIdxStr))) {
                     const fIdx = parseInt(foodIdxStr);
-                    meals[idx].foods[fIdx] = updatedFood;
+                    targetFoods[fIdx] = updatedFood;
                 } else {
-                    meals[idx].foods.push(updatedFood);
+                    targetFoods.push(updatedFood);
                 }
+
+                meals[idx].active_option = opt;
 
                 modalAddFood.classList.add('hidden');
                 modalAddFood.classList.remove('flex');
@@ -1799,7 +2099,48 @@
                 displayCarbsKg.value = (cGrams / w).toFixed(1);
             }
 
-            btnCalculate.addEventListener('click', calculateRequirements);
+            btnCalculate.addEventListener('click', function () {
+                const wVal = parseFloat(calcWeight.value);
+                const hVal = parseFloat(calcHeight.value);
+                const aVal = parseInt(calcAge.value);
+
+                if (!wVal || !hVal || !aVal) {
+                    if (typeof Swal !== 'undefined') {
+                        Swal.fire('Datos incompletos', 'Por favor ingresa peso, altura y edad para calcular los requerimientos.', 'warning');
+                    } else {
+                        alert('Por favor ingresa peso, altura y edad.');
+                    }
+                    return;
+                }
+
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        title: 'Calculando requerimientos...',
+                        text: 'Estimando gasto energético y distribuyendo macronutrientes',
+                        allowOutsideClick: false,
+                        showConfirmButton: false,
+                        timer: 500,
+                        didOpen: () => {
+                            Swal.showLoading();
+                        }
+                    }).then(() => {
+                        calculateRequirements();
+                        const Toast = Swal.mixin({
+                            toast: true,
+                            position: 'top-end',
+                            showConfirmButton: false,
+                            timer: 2000,
+                            timerProgressBar: true
+                        });
+                        Toast.fire({
+                            icon: 'success',
+                            title: 'Requerimientos calculados'
+                        });
+                    });
+                } else {
+                    calculateRequirements();
+                }
+            });
             calcProteinKg.addEventListener('input', calculateMacros);
             calcLipidsKg.addEventListener('input', calculateMacros);
 
@@ -1821,26 +2162,53 @@
             @php
                 $oldMeals = old('meals_data') ? json_decode(old('meals_data'), true) : null;
                 $defaultMeals = $nutritionPlan->meals->map(function($meal) {
+                    $foodsOpt1 = $meal->foods->where('option', 1)->values();
+                    if ($foodsOpt1->isEmpty() && $meal->foods->where('option', 2)->isEmpty()) {
+                        $foodsOpt1 = $meal->foods;
+                    }
+                    $foodsOpt2 = $meal->foods->where('option', 2)->values();
+
+                    $mapFood = function($food) {
+                        return [
+                            'fatsecret_food_id' => $food->fatsecret_food_id,
+                            'name' => $food->name,
+                            'serving_size' => $food->serving_size,
+                            'serving_unit' => $food->serving_unit,
+                            'calories' => (float)$food->calories,
+                            'protein' => (float)$food->protein,
+                            'carbs' => (float)$food->carbs,
+                            'fat' => (float)$food->fat
+                        ];
+                    };
+
                     return [
                         'name' => $meal->name,
                         'time' => $meal->time,
-                        'foods' => $meal->foods->map(function($food) {
-                            return [
-                                'fatsecret_food_id' => $food->fatsecret_food_id,
-                                'name' => $food->name,
-                                'serving_size' => $food->serving_size,
-                                'serving_unit' => $food->serving_unit,
-                                'calories' => $food->calories,
-                                'protein' => $food->protein,
-                                'carbs' => $food->carbs,
-                                'fat' => $food->fat
-                            ];
-                        })->toArray()
+                        'active_option' => 1,
+                        'foods' => $foodsOpt1->map($mapFood)->toArray(),
+                        'foods_option_2' => $foodsOpt2->map($mapFood)->toArray()
                     ];
                 })->toArray();
                 $mealsData = $oldMeals ?: $defaultMeals;
             @endphp
             meals = @json($mealsData);
+
+            // --- Listeners para selector de cantidad de tiempos de comida ---
+            document.querySelectorAll('.btn-quick-meals').forEach(btn => {
+                btn.addEventListener('click', function () {
+                    const count = parseInt(this.getAttribute('data-count'));
+                    setMealCount(count);
+                });
+            });
+
+            const selectMealCount = document.getElementById('select_meal_count');
+            if (selectMealCount) {
+                selectMealCount.addEventListener('change', function () {
+                    setMealCount(parseInt(this.value));
+                });
+            }
+
+            syncMealCountControls(meals.length);
             renderMeals();
 
             const originalClientId = "{{ $nutritionPlan->client_id }}";
@@ -1930,6 +2298,18 @@
                     btn.innerHTML = '<svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-current inline" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> Guardando...';
                 }
 
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        title: isSaveAsNew ? 'Guardando copia del plan...' : 'Guardando cambios del plan...',
+                        text: 'Procesando alimentos, opciones y cálculos nutricionales. Por favor espera un momento.',
+                        allowOutsideClick: false,
+                        showConfirmButton: false,
+                        didOpen: () => {
+                            Swal.showLoading();
+                        }
+                    });
+                }
+
                 HTMLFormElement.prototype.submit.call(formEl);
             }
 
@@ -1985,6 +2365,88 @@
                 });
             }
 
+            function checkMealsOptionWarnings() {
+                const warnings = [];
+                meals.forEach((meal, idx) => {
+                    const opt1 = meal.foods || [];
+                    const opt2 = meal.foods_option_2 || [];
+                    if (opt1.length > 0 && opt2.length > 0) {
+                        let c1 = 0, p1 = 0, cb1 = 0, f1 = 0;
+                        let c2 = 0, p2 = 0, cb2 = 0, f2 = 0;
+                        opt1.forEach(f => {
+                            c1 += parseFloat(f.calories || 0);
+                            p1 += parseFloat(f.protein || 0);
+                            cb1 += parseFloat(f.carbs || 0);
+                            f1 += parseFloat(f.fat || 0);
+                        });
+                        opt2.forEach(f => {
+                            c2 += parseFloat(f.calories || 0);
+                            p2 += parseFloat(f.protein || 0);
+                            cb2 += parseFloat(f.carbs || 0);
+                            f2 += parseFloat(f.fat || 0);
+                        });
+
+                        const dc = calcDiffPercent(c1, c2);
+                        const dp = calcDiffPercent(p1, p2);
+                        const dcb = calcDiffPercent(cb1, cb2);
+                        const df = calcDiffPercent(f1, f2);
+
+                        const exceeded = [];
+                        if (dc > 10.0) exceeded.push(`Calorías: Δ ${dc}% (${c1.toFixed(0)} vs ${c2.toFixed(0)} kcal)`);
+                        if (dp > 10.0) exceeded.push(`Proteínas: Δ ${dp}% (${p1.toFixed(1)}g vs ${p2.toFixed(1)}g)`);
+                        if (dcb > 10.0) exceeded.push(`Carbohidratos: Δ ${dcb}% (${cb1.toFixed(1)}g vs ${cb2.toFixed(1)}g)`);
+                        if (df > 10.0) exceeded.push(`Grasas: Δ ${df}% (${f1.toFixed(1)}g vs ${f2.toFixed(1)}g)`);
+
+                        if (exceeded.length > 0) {
+                            warnings.push({
+                                mealName: meal.name || `Comida ${idx + 1}`,
+                                items: exceeded
+                            });
+                        }
+                    }
+                });
+                return warnings;
+            }
+
+            function proceedWithEditWhatsAppPrompt(formEl, isSaveAsNew) {
+                const select = document.getElementById('client_id');
+                const option = select.selectedIndex > 0 ? select.options[select.selectedIndex] : null;
+                const clientName = option ? option.getAttribute('data-name') : 'el cliente';
+
+                if (typeof Swal === 'undefined') {
+                    finalizeSubmit(formEl, isSaveAsNew);
+                    return;
+                }
+
+                Swal.fire({
+                    title: '¿Avisar por WhatsApp?',
+                    text: isSaveAsNew 
+                        ? `¿Deseas avisar a ${clientName} por WhatsApp sobre este nuevo plan de alimentación?` 
+                        : `¿Deseas avisar a ${clientName} por WhatsApp sobre la actualización de su plan de alimentación?`,
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonText: 'Sí, avisar y guardar',
+                    cancelButtonText: 'No, solo guardar',
+                    confirmButtonColor: '#25D366'
+                }).then((result) => {
+                    if (result.isConfirmed && option) {
+                        const phone = option.getAttribute('data-phone');
+                        const name = option.getAttribute('data-name');
+                        
+                        if (phone) {
+                            const cleanPhone = phone.replace(/[^0-9]/g, '');
+                            const planName = document.getElementById('name').value;
+                            const planText = planName ? `: ${planName}` : '';
+                            const actionText = isSaveAsNew ? "un nuevo plan de alimentación" : "tu plan de alimentación";
+                            const message = encodeURIComponent(`Hola ${name}, he preparado ${actionText}${planText}. Puedes revisarlo en tu app.`);
+                            window.open(`https://wa.me/${cleanPhone}?text=${message}`, '_blank');
+                        }
+                    }
+
+                    finalizeSubmit(formEl, isSaveAsNew);
+                });
+            }
+
             if (formElement) {
                 formElement.addEventListener('submit', function (e) {
                     if (!this.dataset.confirmed) {
@@ -2000,41 +2462,34 @@
                             }
                             return;
                         }
-                        const option = select.selectedIndex > 0 ? select.options[select.selectedIndex] : null;
-                        const clientName = option ? option.getAttribute('data-name') : 'el cliente';
 
-                        if (typeof Swal === 'undefined') {
-                            finalizeSubmit(this, isSaveAsNew);
+                        // Verificar regla del 10% de equivalencia entre opciones
+                        const warnings = checkMealsOptionWarnings();
+                        if (warnings.length > 0 && typeof Swal !== 'undefined') {
+                            let warningListHtml = '<div style="text-align: left; font-size: 13px; max-height: 220px; overflow-y: auto;" class="mt-2 space-y-2">';
+                            warnings.forEach(w => {
+                                warningListHtml += `<div><strong>${w.mealName}:</strong><ul style="list-style-type: disc; margin-left: 20px; font-size: 12px; color: #b45309;">${w.items.map(i => `<li>${i}</li>`).join('')}</ul></div>`;
+                            });
+                            warningListHtml += '</div>';
+
+                            Swal.fire({
+                                title: 'Advertencia de Equivalencia (> 10%)',
+                                html: `<p class="text-xs text-slate-700">La variación entre la <strong>Opción 1</strong> y la <strong>Opción 2</strong> excede el 10% de tolerancia en:</p>${warningListHtml}<p class="mt-3 text-xs text-slate-500 font-medium">¿Deseas ajustar los alimentos para equilibrar las opciones o guardar el plan de todos modos?</p>`,
+                                icon: 'warning',
+                                showCancelButton: true,
+                                confirmButtonText: 'Guardar de todos modos',
+                                cancelButtonText: 'Ajustar alimentos',
+                                confirmButtonColor: '#4f46e5',
+                                cancelButtonColor: '#64748b'
+                            }).then((res) => {
+                                if (res.isConfirmed) {
+                                    proceedWithEditWhatsAppPrompt(this, isSaveAsNew);
+                                }
+                            });
                             return;
                         }
 
-                        Swal.fire({
-                            title: '¿Avisar por WhatsApp?',
-                            text: isSaveAsNew 
-                                ? `¿Deseas avisar a ${clientName} por WhatsApp sobre este nuevo plan de alimentación?` 
-                                : `¿Deseas avisar a ${clientName} por WhatsApp sobre la actualización de su plan de alimentación?`,
-                            icon: 'question',
-                            showCancelButton: true,
-                            confirmButtonText: 'Sí, avisar y guardar',
-                            cancelButtonText: 'No, solo guardar',
-                            confirmButtonColor: '#25D366'
-                        }).then((result) => {
-                            if (result.isConfirmed && option) {
-                                const phone = option.getAttribute('data-phone');
-                                const name = option.getAttribute('data-name');
-                                
-                                if (phone) {
-                                    const cleanPhone = phone.replace(/[^0-9]/g, '');
-                                    const planName = document.getElementById('name').value;
-                                    const planText = planName ? `: ${planName}` : '';
-                                    const actionText = isSaveAsNew ? "un nuevo plan de alimentación" : "tu plan de alimentación";
-                                    const message = encodeURIComponent(`Hola ${name}, he preparado ${actionText}${planText}. Puedes revisarlo en tu app.`);
-                                    window.open(`https://wa.me/${cleanPhone}?text=${message}`, '_blank');
-                                }
-                            }
-
-                            finalizeSubmit(this, isSaveAsNew);
-                        });
+                        proceedWithEditWhatsAppPrompt(this, isSaveAsNew);
                     }
                 });
             }

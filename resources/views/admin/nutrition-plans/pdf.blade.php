@@ -115,6 +115,11 @@
     </table>
 
     @foreach($nutritionPlan->meals as $meal)
+        @php
+            $opt2Count = $meal->foodsOption2()->count();
+            $foods1 = $opt2Count > 0 ? $meal->foodsOption1 : $meal->foods;
+            $foods2 = $meal->foodsOption2;
+        @endphp
         <div class="meal-block">
             <div class="meal-title">
                 {{ $meal->name }} 
@@ -123,7 +128,16 @@
                         ({{ \Carbon\Carbon::parse($meal->time)->format('h:i A') }})
                     </span>
                 @endif
+                @if($opt2Count > 0)
+                    <span style="float: right; font-size: 11px; font-weight: normal; color: #4338ca;">2 Opciones de Menú Disponibles</span>
+                @endif
             </div>
+
+            @if($opt2Count > 0)
+                <div style="background-color: #eef2ff; color: #3730a3; padding: 5px 8px; font-weight: bold; font-size: 11px; border: 1px solid #c7d2fe; border-top: none;">
+                    Opción 1
+                </div>
+            @endif
             
             <table class="food-table">
                 <thead>
@@ -137,7 +151,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @forelse($meal->foods as $food)
+                    @forelse($foods1 as $food)
                         <tr>
                             <td class="food-name">{{ $food->name }}</td>
                             <td>{{ is_numeric($food->serving_size) ? (float)$food->serving_size : $food->serving_size }} {{ $food->serving_unit }}</td>
@@ -153,6 +167,40 @@
                     @endforelse
                 </tbody>
             </table>
+
+            @if($opt2Count > 0)
+                <div style="background-color: #f3e8ff; color: #6b21a8; padding: 5px 8px; font-weight: bold; font-size: 11px; border: 1px solid #e9d5ff; margin-top: 10px;">
+                    Opción 2 (Alternativa Equivalente)
+                </div>
+                <table class="food-table" style="margin-top: 0;">
+                    <thead>
+                        <tr>
+                            <th style="width: 40%; text-align: left;">Alimento</th>
+                            <th style="width: 20%;">Porción</th>
+                            <th style="width: 10%;">Calorías</th>
+                            <th style="width: 10%;">Pro (g)</th>
+                            <th style="width: 10%;">Carb (g)</th>
+                            <th style="width: 10%;">Gra (g)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse($foods2 as $food)
+                            <tr>
+                                <td class="food-name">{{ $food->name }}</td>
+                                <td>{{ is_numeric($food->serving_size) ? (float)$food->serving_size : $food->serving_size }} {{ $food->serving_unit }}</td>
+                                <td>{{ $food->calories }}</td>
+                                <td>{{ $food->protein }}</td>
+                                <td>{{ $food->carbs }}</td>
+                                <td>{{ $food->fat }}</td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="6">Sin alimentos registrados en Opción 2.</td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            @endif
         </div>
     @endforeach
 

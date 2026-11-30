@@ -267,6 +267,8 @@ class NutritionPlanController extends Controller
 
     protected function saveMealsToPlan(NutritionPlan $plan, array $meals): void
     {
+        $hasOptionCol = \Illuminate\Support\Facades\Schema::hasColumn('meal_foods', 'option');
+
         foreach ($meals as $index => $mealData) {
             $mealName = isset($mealData['name']) && trim((string) $mealData['name']) !== ''
                 ? trim((string) $mealData['name'])
@@ -277,45 +279,65 @@ class NutritionPlanController extends Controller
                 'time' => !empty($mealData['time']) ? $mealData['time'] : null,
             ]);
 
-            if (isset($mealData['foods']) && is_array($mealData['foods'])) {
-                foreach ($mealData['foods'] as $foodData) {
-                    if (empty($foodData['name'])) {
-                        continue;
-                    }
-                    $servingSize = $this->normalizeServingSize($foodData['serving_size'] ?? '1');
-                    $foodPayload = [
-                        'fatsecret_food_id' => !empty($foodData['fatsecret_food_id']) ? (string) $foodData['fatsecret_food_id'] : 'manual_' . uniqid(),
-                        'name' => trim((string) $foodData['name']),
-                        'serving_size' => $servingSize,
-                        'serving_unit' => !empty($foodData['serving_unit']) ? trim((string) $foodData['serving_unit']) : 'g',
-                        'calories' => round((float) ($foodData['calories'] ?? 0), 2),
-                        'protein' => round((float) ($foodData['protein'] ?? 0), 2),
-                        'carbs' => round((float) ($foodData['carbs'] ?? 0), 2),
-                        'fat' => round((float) ($foodData['fat'] ?? 0), 2),
-                    ];
-
-                    try {
-                        $meal->foods()->create($foodPayload);
-                    } catch (\Throwable $e) {
-                        // Fallback if serving_size column on server is numeric and received a fraction like "1/2"
-                        if (str_contains($servingSize, '/')) {
-                            $parts = preg_split('/\s+/', $servingSize);
-                            $numericVal = 1.0;
-                            if (count($parts) === 2 && str_contains($parts[1], '/')) {
-                                [$num, $den] = explode('/', $parts[1]) + [1, 1];
-                                $numericVal = (float) $parts[0] + ((float) $den > 0 ? ((float) $num / (float) $den) : 0);
-                            } else {
-                                [$num, $den] = explode('/', $parts[0]) + [1, 1];
-                                $numericVal = (float) $den > 0 ? ((float) $num / (float) $den) : 1.0;
-                            }
-                            $foodPayload['serving_size'] = (string) round($numericVal, 2);
-                        } else {
-                            $foodPayload['serving_size'] = (string) ((float) $servingSize ?: 1);
-                        }
-                        $meal->foods()->create($foodPayload);
-                    }
+            // Guardar alimentos de la Opción 1 (Menú A)
+            $foodsOpt1 = $mealData['foods'] ?? ($mealData['foods_option_1'] ?? []);
+            if (is_array($foodsOpt1)) {
+                foreach ($foodsOpt1 as $foodData) {
+                    $opt = isset($foodData['option']) ? (int)$foodData['option'] : 1;
+                    $this->insertFoodItem($meal, $foodData, $opt, $hasOptionCol);
                 }
             }
+
+            // Guardar alimentos de la Opción 2 (Menú B)
+            $foodsOpt2 = $mealData['foods_option_2'] ?? [];
+            if (is_array($foodsOpt2)) {
+                foreach ($foodsOpt2 as $foodData) {
+                    $this->insertFoodItem($meal, $foodData, 2, $hasOptionCol);
+                }
+            }
+        }
+    }
+
+    protected function insertFoodItem($meal, array $foodData, int $option = 1, bool $hasOptionCol = true): void
+    {
+        if (empty($foodData['name'])) {
+            return;
+        }
+        $servingSize = $this->normalizeServingSize($foodData['serving_size'] ?? '1');
+        $foodPayload = [
+            'fatsecret_food_id' => !empty($foodData['fatsecret_food_id']) ? (string) $foodData['fatsecret_food_id'] : 'manual_' . uniqid(),
+            'name' => trim((string) $foodData['name']),
+            'serving_size' => $servingSize,
+            'serving_unit' => !empty($foodData['serving_unit']) ? trim((string) $foodData['serving_unit']) : 'g',
+            'calories' => round((float) ($foodData['calories'] ?? 0), 2),
+            'protein' => round((float) ($foodData['protein'] ?? 0), 2),
+            'carbs' => round((float) ($foodData['carbs'] ?? 0), 2),
+            'fat' => round((float) ($foodData['fat'] ?? 0), 2),
+        ];
+
+        if ($hasOptionCol) {
+            $foodPayload['option'] = $option;
+        }
+
+        try {
+            $meal->foods()->create($foodPayload);
+        } catch (\Throwable $e) {
+            // Fallback if serving_size column on server is numeric and received a fraction like "1/2"
+            if (str_contains($servingSize, '/')) {
+                $parts = preg_split('/\s+/', $servingSize);
+                $numericVal = 1.0;
+                if (count($parts) === 2 && str_contains($parts[1], '/')) {
+                    [$num, $den] = explode('/', $parts[1]) + [1, 1];
+                    $numericVal = (float) $parts[0] + ((float) $den > 0 ? ((float) $num / (float) $den) : 0);
+                } else {
+                    [$num, $den] = explode('/', $parts[0]) + [1, 1];
+                    $numericVal = (float) $den > 0 ? ((float) $num / (float) $den) : 1.0;
+                }
+                $foodPayload['serving_size'] = (string) round($numericVal, 2);
+            } else {
+                $foodPayload['serving_size'] = (string) ((float) $servingSize ?: 1);
+            }
+            $meal->foods()->create($foodPayload);
         }
     }
 
@@ -686,9 +708,10 @@ class NutritionPlanController extends Controller
 
             $mealsPayload = [];
             foreach ($nutritionPlan->meals as $meal) {
-                $foodsArr = [];
+                $foodsArr1 = [];
+                $foodsArr2 = [];
                 foreach ($meal->foods as $food) {
-                    $foodsArr[] = [
+                    $item = [
                         'fatsecret_food_id' => $food->fatsecret_food_id,
                         'name' => $food->name,
                         'serving_size' => $food->serving_size,
@@ -697,12 +720,19 @@ class NutritionPlanController extends Controller
                         'protein' => $food->protein,
                         'carbs' => $food->carbs,
                         'fat' => $food->fat,
+                        'option' => (int) ($food->option ?? 1),
                     ];
+                    if (($food->option ?? 1) == 2) {
+                        $foodsArr2[] = $item;
+                    } else {
+                        $foodsArr1[] = $item;
+                    }
                 }
                 $mealsPayload[] = [
                     'name' => $meal->name,
                     'time' => $meal->time,
-                    'foods' => $foodsArr,
+                    'foods' => $foodsArr1,
+                    'foods_option_2' => $foodsArr2,
                 ];
             }
 

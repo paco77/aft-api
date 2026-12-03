@@ -24,6 +24,7 @@
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Fecha / Hora</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Plan / Día</th>
                         <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Duración</th>
+                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Comentarios Adicionales</th>
                         <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Acciones</th>
                     </tr>
                 </thead>
@@ -43,10 +44,21 @@
                             @endif
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                            @if($session->end_time)
+                            @if($session->duration)
+                                {{ $session->duration }} min
+                            @elseif($session->end_time)
                                 {{ \Carbon\Carbon::parse($session->start_time)->diffInMinutes(\Carbon\Carbon::parse($session->end_time)) }} min
                             @else
                                 En progreso
+                            @endif
+                        </td>
+                        <td class="px-6 py-4 text-sm text-gray-700 max-w-xs">
+                            @if(!empty($session->comments))
+                                <div class="bg-amber-50 border border-amber-200/80 text-amber-950 rounded-lg px-3 py-1.5 text-xs whitespace-pre-line break-words">
+                                    {{ $session->comments }}
+                                </div>
+                            @else
+                                <span class="text-xs text-gray-400 italic">Sin comentarios</span>
                             @endif
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">

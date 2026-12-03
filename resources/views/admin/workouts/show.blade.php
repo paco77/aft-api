@@ -27,7 +27,9 @@
                 <div class="py-4 sm:py-5 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-6">
                     <dt class="text-sm font-medium text-gray-500">Duración Total</dt>
                     <dd class="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2">
-                        @if($session->end_time)
+                        @if($session->duration)
+                            {{ $session->duration }} minutos
+                        @elseif($session->end_time)
                             {{ \Carbon\Carbon::parse($session->start_time)->diffInMinutes(\Carbon\Carbon::parse($session->end_time)) }} minutos
                         @else
                             N/A
@@ -43,14 +45,31 @@
                         @endif
                     </dd>
                 </div>
-                @if($session->comments)
+                @if($session->trainingDay && ($session->trainingDay->comment || $session->trainingDay->description))
                 <div class="py-4 sm:py-5 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-6">
-                    <dt class="text-sm font-medium text-gray-500">Comentarios del Cliente</dt>
-                    <dd class="mt-1 text-sm text-gray-900 sm:mt-0 sm:col-span-2 italic">
-                        "{{ $session->comments }}"
+                    <dt class="text-sm font-medium text-gray-500">Indicaciones del Coach (Día)</dt>
+                    <dd class="mt-1 text-sm text-gray-800 sm:mt-0 sm:col-span-2 whitespace-pre-line">
+                        {{ $session->trainingDay->comment ?: $session->trainingDay->description }}
                     </dd>
                 </div>
                 @endif
+                <div class="py-4 sm:py-5 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-6 bg-amber-50/40">
+                    <dt class="text-sm font-semibold text-gray-700 flex items-center gap-1.5">
+                        <svg class="w-4 h-4 text-amber-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z" />
+                        </svg>
+                        <span>Comentarios Adicionales</span>
+                    </dt>
+                    <dd class="mt-1 text-sm sm:mt-0 sm:col-span-2">
+                        @if(!empty($session->comments))
+                            <div class="bg-amber-50 border border-amber-200 rounded-lg px-4 py-2.5 text-amber-950 whitespace-pre-line">
+                                {{ $session->comments }}
+                            </div>
+                        @else
+                            <span class="text-gray-400 italic">Sin comentarios adicionales registrados en esta sesión.</span>
+                        @endif
+                    </dd>
+                </div>
             </dl>
         </div>
     </div>

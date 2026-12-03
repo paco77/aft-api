@@ -1009,6 +1009,12 @@
                                                             @if($meta['is_pr'])
                                                                 <span class="bg-[#ec6a06] text-[#4a1c00] text-label-caps px-2 py-0.5 rounded-full font-bold">PR Superado</span>
                                                             @endif
+                                                            @if(!empty($sess->comments))
+                                                                <span class="bg-[#ffb690]/15 text-[#ffb690] border border-[#ffb690]/30 text-label-caps px-2 py-0.5 rounded-full font-bold inline-flex items-center gap-1" title="Esta sesión incluye comentarios adicionales">
+                                                                    <span class="material-symbols-outlined text-[13px]">comment</span>
+                                                                    <span>Con comentario</span>
+                                                                </span>
+                                                            @endif
                                                         </div>
                                                         <div class="flex items-center gap-2 text-body-sm text-[#8c909f] mt-0.5">
                                                             <span>Hora de inicio: {{ \Carbon\Carbon::parse($sess->start_time)->format('h:i A') }}</span>
@@ -1089,12 +1095,12 @@
                                                         </p>
                                                     </div>
                                                 </div>
-                                                <div class="bg-[#262a34]/70 p-3 rounded-lg flex items-start gap-2.5">
-                                                    <span class="material-symbols-outlined text-[18px] text-[#ffb690] shrink-0 mt-0.5">sentiment_very_satisfied</span>
-                                                    <div class="space-y-0.5">
-                                                        <span class="text-label-caps text-[#ffb690] uppercase font-bold">Comentarios del Atleta</span>
-                                                        <p class="text-body-sm text-[#c2c6d6]">
-                                                            “{{ $sess->comments ?: 'Sesión finalizada sin comentarios adicionales.' }}”
+                                                <div class="{{ !empty($sess->comments) ? 'bg-[#ffb690]/10 border border-[#ffb690]/30' : 'bg-[#262a34]/70' }} p-3 rounded-lg flex items-start gap-2.5">
+                                                    <span class="material-symbols-outlined text-[18px] text-[#ffb690] shrink-0 mt-0.5">comment</span>
+                                                    <div class="space-y-0.5 min-w-0">
+                                                        <span class="text-label-caps text-[#ffb690] uppercase font-bold">Comentarios Adicionales</span>
+                                                        <p class="text-body-sm {{ !empty($sess->comments) ? 'text-[#dfe2f0]' : 'text-[#8c909f] italic' }} whitespace-pre-line break-words">
+                                                            {{ !empty($sess->comments) ? $sess->comments : 'Sesión finalizada sin comentarios adicionales.' }}
                                                         </p>
                                                     </div>
                                                 </div>

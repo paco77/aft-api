@@ -247,33 +247,64 @@ class PlanController extends Controller
                 'split_type' => $data['split_type'],
             ]);
 
-            foreach ($plan->trainingDays as $day) {
-                $day->plannedExercises()->delete();
-                $day->delete();
-            }
+            // IMPORTANTE: no borrar y recrear los días/ejercicios, porque las sesiones registradas
+            // (workout_sessions / exercise_logs) dependen de ellos y se eliminaban en cascada.
+            // Se reutilizan los existentes por número de día y por ejercicio.
+            $existingDays = $plan->trainingDays()->with('plannedExercises')->get();
+            $usedDayIds = [];
 
             foreach ($data['days'] as $dayData) {
-                $trainingDay = $plan->trainingDays()->create([
+                $trainingDay = $existingDays->first(function ($d) use ($dayData, $usedDayIds) {
+                    return (int) $d->day_number === (int) $dayData['day_number'] && !in_array($d->id, $usedDayIds);
+                });
+
+                $dayAttributes = [
                     'label' => $dayData['label'],
                     'day_number' => $dayData['day_number'],
                     'muscle_groups' => $dayData['muscle_groups'] ?? [],
-                ]);
+                ];
 
-                if (isset($dayData['exercises'])) {
-                    foreach ($dayData['exercises'] as $exerciseData) {
-                        $trainingDay->plannedExercises()->create([
-                            'exercise_id' => $exerciseData['exercise_id'],
-                            'sets' => $exerciseData['sets'],
-                            'min_reps' => $exerciseData['min_reps'],
-                            'max_reps' => $exerciseData['max_reps'],
-                            'rir' => (isset($exerciseData['rir']) && $exerciseData['rir'] !== '' && $exerciseData['rir'] !== null) ? trim((string)$exerciseData['rir']) : null,
-                            'instruction' => $exerciseData['instruction'] ?? null,
-                            'video_url' => !empty($exerciseData['video_url']) ? trim($exerciseData['video_url']) : null,
-                            'superset_id' => $exerciseData['superset_id'] ?? null,
-                        ]);
-                    }
+                if ($trainingDay) {
+                    $trainingDay->update($dayAttributes);
+                } else {
+                    $trainingDay = $plan->trainingDays()->create($dayAttributes);
+                    $trainingDay->setRelation('plannedExercises', collect());
                 }
+                $usedDayIds[] = $trainingDay->id;
+
+                $existingExercises = $trainingDay->plannedExercises;
+                $usedExIds = [];
+
+                foreach ($dayData['exercises'] ?? [] as $exerciseData) {
+                    $payload = [
+                        'exercise_id' => $exerciseData['exercise_id'],
+                        'sets' => $exerciseData['sets'],
+                        'min_reps' => $exerciseData['min_reps'],
+                        'max_reps' => $exerciseData['max_reps'],
+                        'rir' => (isset($exerciseData['rir']) && $exerciseData['rir'] !== '' && $exerciseData['rir'] !== null) ? trim((string)$exerciseData['rir']) : null,
+                        'instruction' => $exerciseData['instruction'] ?? null,
+                        'video_url' => !empty($exerciseData['video_url']) ? trim($exerciseData['video_url']) : null,
+                        'superset_id' => $exerciseData['superset_id'] ?? null,
+                    ];
+
+                    $plannedEx = $existingExercises->first(function ($pe) use ($exerciseData, $usedExIds) {
+                        return (string) $pe->exercise_id === (string) $exerciseData['exercise_id'] && !in_array($pe->id, $usedExIds);
+                    });
+
+                    if ($plannedEx) {
+                        $plannedEx->update($payload);
+                    } else {
+                        $plannedEx = $trainingDay->plannedExercises()->create($payload);
+                    }
+                    $usedExIds[] = $plannedEx->id;
+                }
+
+                // Ejercicios quitados: se archivan si tienen historial, si no se eliminan
+                $existingExercises->whereNotIn('id', $usedExIds)->each(fn ($pe) => $pe->removeSafely());
             }
+
+            // Días quitados: se archivan si tienen sesiones, si no se eliminan
+            $existingDays->whereNotIn('id', $usedDayIds)->each(fn ($d) => $d->removeSafely());
         });
 
         $redirect = redirect()->route('admin.plans.index')->with('success', 'Plan actualizado correctamente.');

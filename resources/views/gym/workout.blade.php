@@ -612,6 +612,23 @@
         }
 
         function renderExerciseMediaSlider(ex) {
+            const hasGif = !!ex.gif_url;
+            const hasVideo = !!parseVideoEmbed(ex.video_url);
+
+            // Si tiene ambos (GIF y link/video externo), mostrar los dos al mismo tiempo
+            if (hasGif && hasVideo) {
+                return `
+                    <div class="space-y-3">
+                        <div id="mediaSlideGif">
+                            ${renderExerciseGifContent(ex)}
+                        </div>
+                        <div id="mediaSlideVideo">
+                            ${renderExerciseVideoContent(ex)}
+                        </div>
+                    </div>
+                `;
+            }
+
             // If activeMediaSlide not initialized, default to 1 (GIF) if gif available, else 0 (Video)
             if (workoutData.activeMediaSlide === undefined || workoutData.activeMediaSlide === null) {
                 workoutData.activeMediaSlide = ex.gif_url ? 1 : 0;

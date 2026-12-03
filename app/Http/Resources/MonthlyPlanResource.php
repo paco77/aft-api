@@ -14,10 +14,21 @@ class MonthlyPlanResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        // Incluye sesiones de días archivados (conservados por historial), agrupadas por número de día
+        $logsByDay = [];
+        $allDays = $this->allTrainingDays()->with('workoutSessions.exerciseLogs.setLogs')->get();
+        foreach ($allDays as $day) {
+            foreach ($day->workoutSessions as $session) {
+                $logsByDay[(int) $day->day_number][] = $session;
+            }
+        }
+        ksort($logsByDay);
+
         $logs = [];
-        foreach ($this->trainingDays as $day) {
+        foreach ($logsByDay as $dayNumber => $daySessions) {
+            usort($daySessions, fn ($a, $b) => $a->id <=> $b->id);
             $sessions = [];
-            foreach ($day->workoutSessions->sortBy('id') as $index => $session) {
+            foreach ($daySessions as $index => $session) {
                 $exercises = [];
                 foreach ($session->exerciseLogs as $exLog) {
                     $exercises[] = [
@@ -41,7 +52,7 @@ class MonthlyPlanResource extends JsonResource
 
             if (!empty($sessions)) {
                 $logs[] = [
-                    'dayNumber' => $day->day_number,
+                    'dayNumber' => $dayNumber,
                     'sessions' => $sessions,
                 ];
             }

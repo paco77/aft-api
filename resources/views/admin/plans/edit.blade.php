@@ -1363,7 +1363,6 @@
             checkboxes.forEach(cb => {
                 const exId = cb.value;
                 const exName = cb.getAttribute('data-name');
-                const videoUrl = cb.getAttribute('data-video') || '';
 
                 const template = document.getElementById('individual-exercise-template').content.cloneNode(true);
                 const wrapper = template.querySelector('.exercise-item-wrapper');
@@ -1372,7 +1371,7 @@
                 newRow.querySelector('.exercise-id').value = exId;
                 newRow.querySelector('.exercise-superset').value = '';
                 newRow.querySelector('.exercise-name-display').textContent = exName;
-                newRow.querySelector('.exercise-video').value = videoUrl;
+                newRow.querySelector('.exercise-video').value = '';
 
                 const rirContainer = newRow.querySelector('.exercise-rir-container');
                 if (rirContainer) {
@@ -1438,7 +1437,10 @@
                     const minReps = pe.min_reps || 8;
                     const maxReps = pe.max_reps || 12;
                     const rir = (pe.rir !== undefined && pe.rir !== null) ? pe.rir : '';
-                    const videoUrl = pe.video_url || (pe.exercise ? pe.exercise.video_url : '') || '';
+                    const exBaseVideo = (pe.exercise && pe.exercise.video_url) ? String(pe.exercise.video_url).trim() : '';
+                    const rawPeVideo = pe.video_url ? String(pe.video_url).trim() : '';
+                    const isAutoCopiedGif = rawPeVideo && exBaseVideo && rawPeVideo === exBaseVideo && !/^https?:\/\/(www\.)?(youtube\.com|youtu\.be|instagram\.com|tiktok\.com|vimeo\.com)/i.test(rawPeVideo);
+                    const videoUrl = isAutoCopiedGif ? '' : rawPeVideo;
                     const supersetId = pe.superset_id ? String(pe.superset_id).trim() : '';
 
                     if (supersetId) {

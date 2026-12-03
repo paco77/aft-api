@@ -440,14 +440,18 @@ class UserController extends Controller
         $groupedDays = collect();
 
         if ($selectedPlan && $selectedPlanId !== 'free') {
-            // Mostrar ÚNICAMENTE los días y las sesiones que pertenecen a este plan específico
-            foreach ($selectedPlan->trainingDays->sortBy('day_number') as $tDay) {
+            // Mostrar días activos del plan y también días archivados que aún tengan sesiones registradas
+            foreach ($selectedPlan->allTrainingDays()->orderBy('day_number')->get() as $tDay) {
                 $daySessions = $allWorkoutSessions->where('training_day_id', $tDay->id)->sortByDesc('start_time')->values();
+                if ($tDay->archived_at !== null && $daySessions->isEmpty()) {
+                    continue;
+                }
                 $dNum = (int) ($tDay->day_number ?: 1);
+                $baseLabel = $tDay->label ?: ('Día ' . $dNum);
                 $groupedDays->put('day_' . $tDay->id, [
                     'id' => $tDay->id,
                     'day_number' => $dNum,
-                    'label' => $tDay->label ?: ('Día ' . $dNum),
+                    'label' => $tDay->archived_at !== null ? ($baseLabel . ' (Archivado)') : $baseLabel,
                     'description' => $tDay->description,
                     'comment' => $tDay->comment,
                     'estimated_minutes' => $tDay->estimated_minutes ?? 60,

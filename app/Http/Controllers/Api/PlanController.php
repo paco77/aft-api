@@ -32,7 +32,7 @@ class PlanController extends Controller
                 $query->where('user_id', $user->id);
             }
             elseif ($user->isIndependent()) {
-                // Independiente ve los planes creados por él o asignados a él
+                // Independiente ve los planes creados por Ã©l o asignados a Ã©l
                 $query->where(function ($q) use ($user) {
                     $q->where('user_id', $user->id)->orWhere('assigned_client_id', $user->id);
                 });
@@ -94,7 +94,7 @@ class PlanController extends Controller
             $assignedClientId = $data['assigned_client_id'] ?? $request->user()->id;
 
             if ($request->user()->isIndependent()) {
-                // El usuario independiente siempre crea sus planes para sí mismo
+                // El usuario independiente siempre crea sus planes para sÃ­ mismo
                 $assignedClientId = $request->user()->id;
             } elseif ($assignedClientId != $request->user()->id) {
                 // Si se asigna a otro usuario, verificar que sea un cliente de este coach
@@ -123,7 +123,7 @@ class PlanController extends Controller
                     'label' => $dayData['label'],
                     'day_number' => $dayData['day_number'],
                     'muscle_groups' => $dayData['muscle_groups'] ?? [],
-                    'target_volumes' => null, // Se calculará automáticamente
+                    'target_volumes' => null, // Se calcularÃ¡ automÃ¡ticamente
                     'comment' => $dayData['comment'] ?? null,
                 ]);
 
@@ -134,7 +134,7 @@ class PlanController extends Controller
                         $exerciseId = $exerciseData['exercise_id'];
                         $muscleGroup = $exerciseData['muscle_group'] ?? ($dayData['muscle_groups'][0] ?? 'Core');
 
-                        // Si el ID no es numérico, lo tratamos como un slug/código
+                        // Si el ID no es numÃ©rico, lo tratamos como un slug/cÃ³digo
                         if (!is_numeric($exerciseId)) {
                             $exercise = Exercise::firstOrCreate(
                             ['slug' => $exerciseId],
@@ -230,126 +230,119 @@ class PlanController extends Controller
             ]);
 
             if (isset($data['days'])) {
-                // Delete days that are no longer present
-                $keepDayIds = collect($data['days'])->pluck('id')->filter()->toArray();
-                $plan->trainingDays()->whereNotIn('id', $keepDayIds)->get()->each(function ($day) {
-                            $day->plannedExercises()->delete();
-                            $day->delete();
-                        }
-                        );
+                // IMPORTANTE: no eliminar dÃ­as/ejercicios con historial; se archivan para conservar
+                // las sesiones registradas (workout_sessions / exercise_logs dependen de ellos).
+                $keepDayIds = collect($data['days'])->pluck('id')->filter()->map(fn ($id) => (int) $id)->toArray();
+                $touchedDayIds = [];
 
-                        foreach ($data['days'] as $dayData) {
-                            if (isset($dayData['id'])) {
-                                $trainingDay = $plan->trainingDays()->find($dayData['id']);
-                                if ($trainingDay) {
-                                    $trainingDay->update([
-                                        'label' => $dayData['label'],
-                                        'day_number' => $dayData['day_number'],
-                                        'muscle_groups' => $dayData['muscle_groups'] ?? [],
-                                        'target_volumes' => $dayData['target_volumes'] ?? null,
-                                        'comment' => $dayData['comment'] ?? null,
-                                    ]);
-                                }
-                                else {
-                                    $trainingDay = $plan->trainingDays()->create([
-                                        'label' => $dayData['label'],
-                                        'day_number' => $dayData['day_number'],
-                                        'muscle_groups' => $dayData['muscle_groups'] ?? [],
-                                        'target_volumes' => $dayData['target_volumes'] ?? null,
-                                        'comment' => $dayData['comment'] ?? null,
-                                    ]);
-                                }
-                            }
-                            else {
-                                $trainingDay = $plan->trainingDays()->create([
-                                    'label' => $dayData['label'],
-                                    'day_number' => $dayData['day_number'],
-                                    'muscle_groups' => $dayData['muscle_groups'] ?? [],
-                                    'target_volumes' => $dayData['target_volumes'] ?? null,
-                                    'comment' => $dayData['comment'] ?? null,
-                                ]);
-                            }
+                foreach ($data['days'] as $dayData) {
+                    $dayAttributes = [
+                        'label' => $dayData['label'],
+                        'day_number' => $dayData['day_number'],
+                        'muscle_groups' => $dayData['muscle_groups'] ?? [],
+                        'target_volumes' => $dayData['target_volumes'] ?? null,
+                        'comment' => $dayData['comment'] ?? null,
+                    ];
 
-                            if (isset($dayData['exercises'])) {
-                                // Delete exercises that are no longer present
-                                $keepExIds = collect($dayData['exercises'])->pluck('id')->filter()->toArray();
-                                $trainingDay->plannedExercises()->whereNotIn('id', $keepExIds)->delete();
-                                
-                                $calculatedVolumes = [];
-
-                                foreach ($dayData['exercises'] as $exerciseData) {
-                                    $exerciseId = $exerciseData['exercise_id'];
-                                    $muscleGroup = $exerciseData['muscle_group'] ?? ($dayData['muscle_groups'][0] ?? 'Core');
-
-                                    if (!is_numeric($exerciseId)) {
-                                        $exercise = Exercise::firstOrCreate(
-                                        ['slug' => $exerciseId],
-                                        [
-                                            'name' => $exerciseData['name'] ?? $exerciseId,
-                                            'muscle_group' => $muscleGroup,
-                                            'is_custom' => strpos($exerciseId, 'custom-') === 0
-                                        ]
-                                        );
-                                        $exerciseId = $exercise->id;
-                                    } else {
-                                        $exerciseModel = Exercise::find($exerciseId);
-                                        if ($exerciseModel) {
-                                            $muscleGroup = $exerciseModel->muscle_group;
-                                        }
-                                    }
-
-                                    $sets = $exerciseData['sets'];
-                                    if (!isset($calculatedVolumes[$muscleGroup])) {
-                                        $calculatedVolumes[$muscleGroup] = 0;
-                                    }
-                                    $calculatedVolumes[$muscleGroup] += $sets;
-
-                                    if (isset($exerciseData['id'])) {
-                                        $plannedEx = $trainingDay->plannedExercises()->find($exerciseData['id']);
-                                        if ($plannedEx) {
-                                            $plannedEx->update([
-                                                'exercise_id' => $exerciseId,
-                                                'sets' => $sets,
-                                                'min_reps' => $exerciseData['min_reps'],
-                                                'max_reps' => $exerciseData['max_reps'],
-                                                'rir' => (isset($exerciseData['rir']) && $exerciseData['rir'] !== '' && $exerciseData['rir'] !== null) ? trim((string)$exerciseData['rir']) : null,
-                                                'instruction' => $exerciseData['instruction'] ?? null,
-                                                'video_url' => $exerciseData['video_url'] ?? null,
-                                                'superset_id' => $exerciseData['superset_id'] ?? null,
-                                            ]);
-                                        }
-                                        else {
-                                            $trainingDay->plannedExercises()->create([
-                                                'exercise_id' => $exerciseId,
-                                                'sets' => $sets,
-                                                'min_reps' => $exerciseData['min_reps'],
-                                                'max_reps' => $exerciseData['max_reps'],
-                                                'rir' => (isset($exerciseData['rir']) && $exerciseData['rir'] !== '' && $exerciseData['rir'] !== null) ? trim((string)$exerciseData['rir']) : null,
-                                                'instruction' => $exerciseData['instruction'] ?? null,
-                                                'video_url' => $exerciseData['video_url'] ?? null,
-                                                'superset_id' => $exerciseData['superset_id'] ?? null,
-                                            ]);
-                                        }
-                                    }
-                                    else {
-                                        $trainingDay->plannedExercises()->create([
-                                            'exercise_id' => $exerciseId,
-                                            'sets' => $sets,
-                                            'min_reps' => $exerciseData['min_reps'],
-                                            'max_reps' => $exerciseData['max_reps'],
-                                            'rir' => (isset($exerciseData['rir']) && $exerciseData['rir'] !== '' && $exerciseData['rir'] !== null) ? trim((string)$exerciseData['rir']) : null,
-                                            'instruction' => $exerciseData['instruction'] ?? null,
-                                            'video_url' => $exerciseData['video_url'] ?? null,
-                                            'superset_id' => $exerciseData['superset_id'] ?? null,
-                                        ]);
-                                    }
-                                }
-                                
-                                // Actualizar el TrainingDay con el volumen calculado
-                                $trainingDay->update(['target_volumes' => $calculatedVolumes]);
-                            }
-                        }
+                    $trainingDay = null;
+                    if (!empty($dayData['id'])) {
+                        $trainingDay = $plan->trainingDays()->find($dayData['id']);
                     }
+                    if (!$trainingDay) {
+                        // Reutilizar un dÃ­a existente con el mismo nÃºmero que no venga referenciado por id
+                        $trainingDay = $plan->trainingDays()
+                            ->where('day_number', $dayData['day_number'])
+                            ->whereNotIn('id', array_merge($keepDayIds, $touchedDayIds))
+                            ->first();
+                    }
+
+                    if ($trainingDay) {
+                        $trainingDay->update($dayAttributes);
+                    } else {
+                        $trainingDay = $plan->trainingDays()->create($dayAttributes);
+                    }
+                    $touchedDayIds[] = $trainingDay->id;
+
+                    if (isset($dayData['exercises'])) {
+                        $keepExIds = collect($dayData['exercises'])->pluck('id')->filter()->map(fn ($id) => (int) $id)->toArray();
+                        $touchedExIds = [];
+                        $calculatedVolumes = [];
+
+                        foreach ($dayData['exercises'] as $exerciseData) {
+                            $exerciseId = $exerciseData['exercise_id'];
+                            $muscleGroup = $exerciseData['muscle_group'] ?? ($dayData['muscle_groups'][0] ?? 'Core');
+
+                            if (!is_numeric($exerciseId)) {
+                                $exercise = Exercise::firstOrCreate(
+                                    ['slug' => $exerciseId],
+                                    [
+                                        'name' => $exerciseData['name'] ?? $exerciseId,
+                                        'muscle_group' => $muscleGroup,
+                                        'is_custom' => strpos($exerciseId, 'custom-') === 0
+                                    ]
+                                );
+                                $exerciseId = $exercise->id;
+                            } else {
+                                $exerciseModel = Exercise::find($exerciseId);
+                                if ($exerciseModel) {
+                                    $muscleGroup = $exerciseModel->muscle_group;
+                                }
+                            }
+
+                            $sets = $exerciseData['sets'];
+                            if (!isset($calculatedVolumes[$muscleGroup])) {
+                                $calculatedVolumes[$muscleGroup] = 0;
+                            }
+                            $calculatedVolumes[$muscleGroup] += $sets;
+
+                            $payload = [
+                                'exercise_id' => $exerciseId,
+                                'sets' => $sets,
+                                'min_reps' => $exerciseData['min_reps'],
+                                'max_reps' => $exerciseData['max_reps'],
+                                'rir' => (isset($exerciseData['rir']) && $exerciseData['rir'] !== '' && $exerciseData['rir'] !== null) ? trim((string)$exerciseData['rir']) : null,
+                                'instruction' => $exerciseData['instruction'] ?? null,
+                                'video_url' => $exerciseData['video_url'] ?? null,
+                                'superset_id' => $exerciseData['superset_id'] ?? null,
+                            ];
+
+                            $plannedEx = null;
+                            if (!empty($exerciseData['id'])) {
+                                $plannedEx = $trainingDay->plannedExercises()->find($exerciseData['id']);
+                            }
+                            if (!$plannedEx) {
+                                // Reutilizar el mismo ejercicio ya existente en el dÃ­a (conserva su historial)
+                                $plannedEx = $trainingDay->plannedExercises()
+                                    ->where('exercise_id', $exerciseId)
+                                    ->whereNotIn('id', array_merge($keepExIds, $touchedExIds))
+                                    ->first();
+                            }
+
+                            if ($plannedEx) {
+                                $plannedEx->update($payload);
+                            } else {
+                                $plannedEx = $trainingDay->plannedExercises()->create($payload);
+                            }
+                            $touchedExIds[] = $plannedEx->id;
+                        }
+
+                        // Ejercicios quitados: archivar si tienen historial, si no eliminar
+                        $trainingDay->plannedExercises()
+                            ->whereNotIn('id', $touchedExIds)
+                            ->get()
+                            ->each(fn ($pe) => $pe->removeSafely());
+
+                        // Actualizar el TrainingDay con el volumen calculado
+                        $trainingDay->update(['target_volumes' => $calculatedVolumes]);
+                    }
+                }
+
+                // DÃ­as quitados: archivar si tienen sesiones, si no eliminar
+                $plan->trainingDays()
+                    ->whereNotIn('id', $touchedDayIds)
+                    ->get()
+                    ->each(fn ($d) => $d->removeSafely());
+            }
 
                     return new MonthlyPlanResource($plan->load('trainingDays.plannedExercises.exercise'));
                 });

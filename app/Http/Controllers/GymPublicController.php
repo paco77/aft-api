@@ -167,23 +167,29 @@ class GymPublicController extends Controller
             $pVideo = $p->video_url ? trim($p->video_url) : null;
             $exVideo = ($p->exercise && $p->exercise->video_url) ? trim($p->exercise->video_url) : null;
 
+            $isImageOrGif = fn (?string $u) => $u && (bool) preg_match('/\.(gif|webp|png|jpe?g)(\?.*)?$/i', $u);
+            $normalizeMediaUrl = function (?string $u) {
+                if (!$u) return null;
+                if (preg_match('/^https?:\/\//i', $u)) return $u;
+                if (str_starts_with($u, '/storage/')) return asset(ltrim($u, '/'));
+                if (str_starts_with($u, 'storage/')) return asset($u);
+                if (str_starts_with($u, '/')) return asset(ltrim($u, '/'));
+                return asset('storage/' . ltrim($u, '/'));
+            };
+
             $gifUrl = null;
             $videoUrl = null;
 
-            if ($pVideo && preg_match('/\.gif(\?.*)?$/i', $pVideo)) {
-                $gifUrl = $pVideo;
-            } elseif ($exVideo && preg_match('/\.gif(\?.*)?$/i', $exVideo)) {
-                $gifUrl = $exVideo;
+            if ($isImageOrGif($exVideo)) {
+                $gifUrl = $normalizeMediaUrl($exVideo);
+            } elseif ($isImageOrGif($pVideo)) {
+                $gifUrl = $normalizeMediaUrl($pVideo);
             }
 
-            if ($pVideo && !preg_match('/\.gif(\?.*)?$/i', $pVideo)) {
+            if ($pVideo && !$isImageOrGif($pVideo)) {
                 $videoUrl = $pVideo;
-            } elseif ($exVideo && !preg_match('/\.gif(\?.*)?$/i', $exVideo)) {
+            } elseif ($exVideo && !$isImageOrGif($exVideo)) {
                 $videoUrl = $exVideo;
-            }
-
-            if (!$videoUrl && $pVideo && !preg_match('/\.gif(\?.*)?$/i', $pVideo)) {
-                $videoUrl = $pVideo;
             }
 
             // 1. Prioridad: Buscar registro previo para este planned_exercise específico en esta rutina

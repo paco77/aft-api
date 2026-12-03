@@ -630,7 +630,6 @@
             const exId = cb.value;
             const exName = cb.getAttribute('data-name');
             const mgName = cb.getAttribute('data-mg-name') || '';
-            const videoUrl = cb.getAttribute('data-video') || '';
 
             appendExerciseRow({
                 exercise_id: exId,
@@ -640,7 +639,7 @@
                 min_reps: 10,
                 max_reps: 15,
                 instruction: '',
-                video_url: videoUrl
+                video_url: ''
             });
         });
 

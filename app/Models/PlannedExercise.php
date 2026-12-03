@@ -18,6 +18,11 @@ class PlannedExercise extends Model
         'rir',
         'video_url',
         'superset_id',
+        'archived_at',
+    ];
+
+    protected $casts = [
+        'archived_at' => 'datetime',
     ];
 
     public function trainingDay()
@@ -43,6 +48,20 @@ class PlannedExercise extends Model
     public function coach()
     {
         return $this->belongsTo(User::class , 'coach_id');
+    }
+
+    /**
+     * Quita el ejercicio del plan sin perder historial: si tiene series registradas
+     * se archiva, de lo contrario se elimina.
+     */
+    public function removeSafely(): void
+    {
+        if ($this->exerciseLogs()->exists()) {
+            $this->update(['archived_at' => now()]);
+            return;
+        }
+
+        $this->delete();
     }
 
     protected static function booted()

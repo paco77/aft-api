@@ -620,7 +620,6 @@
             const exId = cb.value;
             const exName = cb.getAttribute('data-name');
             const mgName = cb.getAttribute('data-mg-name') || '';
-            const videoUrl = cb.getAttribute('data-video') || '';
 
             appendExerciseRow({
                 exercise_id: exId,
@@ -630,7 +629,7 @@
                 min_reps: 10,
                 max_reps: 15,
                 instruction: '',
-                video_url: videoUrl
+                video_url: ''
             });
         });
 
@@ -696,7 +695,7 @@
                     min_reps: ex.min_reps,
                     max_reps: ex.max_reps,
                     instruction: ex.instruction,
-                    video_url: ex.video_url || (modalEx ? modalEx.getAttribute('data-video') : '')
+                    video_url: ex.video_url || ''
                 });
             });
             updateExerciseIndices();

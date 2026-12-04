@@ -539,6 +539,53 @@
                             <span>{{ $lbl }}</span>
                         @endforeach
                     </div>
+
+                    @if($progressLogs->count() > 0)
+                        <div class="pt-4 border-t border-white/5 space-y-2 no-print">
+                            <div class="flex items-center justify-between">
+                                <span class="text-label-caps text-[#8c909f] uppercase tracking-wider">Evaluaciones Registradas</span>
+                                <a href="{{ route('admin.users.progress', $user) }}" class="text-xs text-[#adc6ff] hover:underline font-semibold">
+                                    Ver bitácora completa ({{ $progressLogs->count() }})
+                                </a>
+                            </div>
+                            <div class="space-y-2 max-h-56 overflow-y-auto pr-1">
+                                @foreach(($monthProgressLogs->count() > 0 ? $monthProgressLogs : $progressLogs->take(5)) as $evalLog)
+                                    <div class="flex items-center justify-between gap-3 bg-[#171c25] px-3.5 py-2.5 rounded-xl border border-white/5">
+                                        <div class="min-w-0">
+                                            <div class="flex items-center gap-2 flex-wrap">
+                                                <span class="text-xs font-bold text-[#dfe2f0]">
+                                                    {{ \Carbon\Carbon::parse($evalLog->recorded_at)->translatedFormat('d M Y') }}
+                                                </span>
+                                                @if($evalLog->weight)
+                                                    <span class="text-xs font-semibold text-[#adc6ff]">{{ number_format((float)$evalLog->weight, 1) }} kg</span>
+                                                @endif
+                                            </div>
+                                            @if($evalLog->comments)
+                                                <p class="text-[11px] text-[#8c909f] truncate mt-0.5">{{ $evalLog->comments }}</p>
+                                            @endif
+                                        </div>
+                                        <div class="flex items-center gap-1.5 shrink-0">
+                                            <a href="{{ route('admin.users.progress.edit', ['user' => $user->id, 'progress' => $evalLog->id]) }}"
+                                                class="p-1.5 rounded-lg bg-[#262a34] hover:bg-[#353944] text-[#adc6ff] transition"
+                                                title="Editar evaluación">
+                                                <span class="material-symbols-outlined text-[16px]">edit</span>
+                                            </a>
+                                            <form action="{{ route('admin.users.progress.destroy', ['user' => $user->id, 'progress' => $evalLog->id]) }}" method="POST" class="inline">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="button"
+                                                    onclick="confirmDeleteEvaluation(this)"
+                                                    class="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 transition cursor-pointer"
+                                                    title="Eliminar evaluación">
+                                                    <span class="material-symbols-outlined text-[16px]">delete</span>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
                 </div>
 
                 <!-- Columna Derecha (4 cols): Bloques Analíticos de Carga de Fuerza del Mes -->
@@ -1346,5 +1393,34 @@
                 });
             }
         })();
+
+        function confirmDeleteEvaluation(button) {
+            const form = button.closest('form');
+            if (!form) return;
+
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    title: '¿Eliminar evaluación?',
+                    text: 'Se eliminará esta evaluación y sus fotos asociadas. Esta acción no se puede deshacer.',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#ef4444',
+                    cancelButtonColor: '#64748b',
+                    confirmButtonText: 'Sí, eliminar',
+                    cancelButtonText: 'Cancelar',
+                    customClass: {
+                        popup: 'rounded-2xl',
+                        confirmButton: 'rounded-xl',
+                        cancelButton: 'rounded-xl'
+                    }
+                }).then((result) => {
+                    if (result.isConfirmed) {
+                        form.submit();
+                    }
+                });
+            } else if (confirm('¿Estás seguro de que deseas eliminar esta evaluación y sus fotos asociadas?')) {
+                form.submit();
+            }
+        }
     </script>
 @endsection

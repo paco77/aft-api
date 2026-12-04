@@ -907,9 +907,19 @@ class UserController extends Controller
             abort(404, 'Progreso no encontrado para este usuario.');
         }
 
+        foreach (['front_photo_path', 'side_photo_path', 'back_photo_path'] as $col) {
+            if ($progress->{$col}) {
+                try {
+                    \Illuminate\Support\Facades\Storage::disk('s3')->delete($progress->{$col});
+                } catch (\Throwable $e) {
+                    // Ignorar fallo de storage al eliminar el registro
+                }
+            }
+        }
+
         $progress->delete();
 
-        return redirect()->route('admin.users.progress', $user)->with('success', 'Registro de progreso eliminado correctamente.');
+        return back()->with('success', 'Registro de progreso eliminado correctamente.');
     }
     public function toggleStatus(User $user)
     {

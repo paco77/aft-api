@@ -153,16 +153,31 @@ class ClientProgressController extends Controller
             return response()->json(['message' => 'Not found'], 404);
         }
 
+        // Eliminar fotos asociadas en S3 si existen
+        foreach (['front_photo_path', 'side_photo_path', 'back_photo_path'] as $col) {
+            if ($progress->{$col}) {
+                try {
+                    Storage::disk('s3')->delete($progress->{$col});
+                } catch (\Throwable $e) {
+                    // Ignorar errores de borrado en storage para no bloquear la eliminación del registro
+                }
+            }
+        }
+
         $progress->delete();
 
         return response()->json(['message' => 'Registro de progreso eliminado correctamente.']);
     }
 
     /**
-     * Coach de este cliente, o usuario independiente gestionando su propio progreso.
+     * Coach de este cliente, admin, o usuario independiente gestionando su propio progreso.
      */
     private function canManageProgress(User $user, User $client): bool
     {
+        if ($user->isSuperAdmin()) {
+            return true;
+        }
+
         if ($user->role === 'coach' && $client->coach_id === $user->id) {
             return true;
         }

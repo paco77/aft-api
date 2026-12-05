@@ -25,12 +25,17 @@ class ClientProgressLog extends Model
         'side_photo_path',
         'back_photo_path',
         'comments',
+        'request_review_questionnaire',
+        'review_questionnaire_id',
+        'review_questionnaire_completed_at',
         'recorded_at',
     ];
 
     protected $casts = [
         'recorded_at' => 'date',
         'measurements' => 'array',
+        'request_review_questionnaire' => 'boolean',
+        'review_questionnaire_completed_at' => 'datetime',
     ];
 
     protected $appends = [
@@ -57,6 +62,11 @@ class ClientProgressLog extends Model
     public function client()
     {
         return $this->belongsTo(User::class, 'client_id');
+    }
+
+    public function reviewQuestionnaire()
+    {
+        return $this->belongsTo(CoachQuestionnaire::class, 'review_questionnaire_id');
     }
 
     public function coach()

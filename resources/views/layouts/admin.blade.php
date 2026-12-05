@@ -266,6 +266,16 @@
                     </a>
                     @endif
 
+                    @if(in_array(auth()->user()->role, ['admin', 'super_admin', 'coach']))
+                    <a href="{{ route('admin.questionnaires.index') }}"
+                        class="flex items-center gap-3 py-2.5 px-3 rounded-lg text-sm font-medium transition duration-150 {{ request()->routeIs('admin.questionnaires.*') ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
+                        <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                        <span>Cuestionarios</span>
+                    </a>
+                    @endif
+
                     @if(auth()->user()->role !== 'client')
                     <a href="{{ route('admin.profile.edit') }}"
                         class="flex items-center gap-3 py-2.5 px-3 rounded-lg text-sm font-medium transition duration-150 {{ request()->routeIs('admin.profile.*') ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
@@ -393,6 +403,45 @@
                                 window.open("{!! session('whatsapp_url') !!}", "_blank");
                             });
                         </script>
+                    @endif
+
+                    @if (auth()->check() && auth()->user()->role === 'client')
+                        @php
+                            $pendingReviewAlert = \App\Models\ClientProgressLog::with('reviewQuestionnaire')
+                                ->where('client_id', auth()->id())
+                                ->where('request_review_questionnaire', true)
+                                ->whereNull('review_questionnaire_completed_at')
+                                ->latest('recorded_at')
+                                ->latest('id')
+                                ->first();
+                        @endphp
+                        @if($pendingReviewAlert && $pendingReviewAlert->reviewQuestionnaire && $pendingReviewAlert->reviewQuestionnaire->is_active)
+                            @php
+                                $pendingReviewUrl = url(\Illuminate\Support\Facades\URL::signedRoute('questionnaires.public.show', [
+                                    'questionnaire' => $pendingReviewAlert->reviewQuestionnaire->id,
+                                    'client' => auth()->id(),
+                                ], absolute: false));
+                            @endphp
+                            <div class="bg-gradient-to-r from-amber-500 via-orange-500 to-amber-500 text-slate-950 rounded-2xl p-4 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div class="flex items-start sm:items-center gap-3">
+                                    <div class="w-10 h-10 rounded-xl bg-slate-950/15 flex items-center justify-center shrink-0">
+                                        <svg class="w-6 h-6 text-slate-950" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                                        </svg>
+                                    </div>
+                                    <div>
+                                        <p class="text-sm font-extrabold">¡Tienes un cuestionario de seguimiento pendiente!</p>
+                                        <p class="text-xs font-medium text-slate-900/90">
+                                            Tu coach registró tu evaluación y activó el cuestionario <strong>"{{ $pendingReviewAlert->reviewQuestionnaire->title }}"</strong>.
+                                        </p>
+                                    </div>
+                                </div>
+                                <a href="{{ $pendingReviewUrl }}"
+                                    class="px-4 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold shadow transition text-center shrink-0">
+                                    Llenar cuestionario ahora &rarr;
+                                </a>
+                            </div>
+                        @endif
                     @endif
 
                     @yield('content')

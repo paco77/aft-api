@@ -60,12 +60,19 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     // Rutas para Actividades al Aire Libre (Cardio GPS)
     Route::resource('outdoor-activities', \App\Http\Controllers\Admin\OutdoorActivityController::class)->only(['index', 'destroy']);
 
+    // Rutas para Cuestionarios Base y de Revisión (Coach / Admin)
+    Route::post('questionnaires/import-pdf', [\App\Http\Controllers\Admin\QuestionnaireController::class, 'importPdf'])->name('questionnaires.import-pdf');
+    Route::patch('questionnaires/{questionnaire}/toggle-active', [\App\Http\Controllers\Admin\QuestionnaireController::class, 'toggleActive'])->name('questionnaires.toggle-active');
+    Route::post('questionnaires/{questionnaire}/responses', [\App\Http\Controllers\Admin\QuestionnaireController::class, 'storeResponse'])->name('questionnaires.responses.store');
+    Route::resource('questionnaires', \App\Http\Controllers\Admin\QuestionnaireController::class);
+
     // Rutas para Entrenamientos y Progreso
     Route::get('/users/{user}/workouts', [\App\Http\Controllers\Admin\WorkoutController::class, 'index'])->name('users.workouts');
     Route::get('/users/{user}/progress', [\App\Http\Controllers\Admin\UserController::class, 'progress'])->name('users.progress');
     Route::post('/users/{user}/progress', [\App\Http\Controllers\Admin\UserController::class, 'storeProgress'])->name('users.progress.store');
     Route::get('/users/{user}/progress/{progress}/edit', [\App\Http\Controllers\Admin\UserController::class, 'editProgress'])->name('users.progress.edit');
     Route::put('/users/{user}/progress/{progress}', [\App\Http\Controllers\Admin\UserController::class, 'updateProgress'])->name('users.progress.update');
+    Route::patch('/users/{user}/progress/{progress}/toggle-review-alert', [\App\Http\Controllers\Admin\UserController::class, 'toggleReviewAlert'])->name('users.progress.toggle-review-alert');
     Route::delete('/users/{user}/progress/{progress}', [\App\Http\Controllers\Admin\UserController::class, 'destroyProgress'])->name('users.progress.destroy');
     Route::get('/users/{user}/nutrition-plans', [\App\Http\Controllers\Admin\UserController::class, 'nutritionPlans'])->name('users.nutrition-plans');
     Route::get('/users/{user}/plans', [\App\Http\Controllers\Admin\UserController::class, 'plans'])->name('users.plans');
@@ -89,4 +96,12 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
 Route::get('/gimnasio/{identifier}', [\App\Http\Controllers\GymPublicController::class, 'showRoutines'])->name('gym.routines');
 Route::get('/gimnasio/{identifier}/rutina/{trainingDay}/entrenar', [\App\Http\Controllers\GymPublicController::class, 'liveWorkout'])->name('gym.workout');
 Route::post('/gimnasio/workout/save', [\App\Http\Controllers\GymPublicController::class, 'saveWorkout'])->name('gym.workout.save');
+
+// Rutas Web Públicas Firmadas para Cuestionarios de Clientes (firma relativa para funcionar en localhost, IP local o dominio)
+Route::get('/cuestionario/{questionnaire}/cliente/{client}', [\App\Http\Controllers\PublicQuestionnaireController::class, 'show'])
+    ->middleware('signed:relative')
+    ->name('questionnaires.public.show');
+Route::post('/cuestionario/{questionnaire}/cliente/{client}', [\App\Http\Controllers\PublicQuestionnaireController::class, 'submit'])
+    ->middleware('signed:relative')
+    ->name('questionnaires.public.submit');
 

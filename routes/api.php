@@ -76,4 +76,11 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('/outdoor-activities', [OutdoorActivityController::class, 'index']);
     Route::post('/outdoor-activities', [OutdoorActivityController::class, 'store']);
     Route::delete('/outdoor-activities/{outdoorActivity}', [OutdoorActivityController::class, 'destroy']);
+
+    // Cuestionarios Base (Nuevos Clientes) y de Revisión
+    Route::get('/questionnaires/pending-alerts', [\App\Http\Controllers\Api\QuestionnaireController::class, 'pendingAlerts']);
+    Route::post('/questionnaires/import-pdf', [\App\Http\Controllers\Api\QuestionnaireController::class, 'importPdf']);
+    Route::get('/questionnaires/{questionnaire}/responses', [\App\Http\Controllers\Api\QuestionnaireController::class, 'responses']);
+    Route::post('/questionnaires/{questionnaire}/responses', [\App\Http\Controllers\Api\QuestionnaireController::class, 'submitResponse']);
+    Route::apiResource('questionnaires', \App\Http\Controllers\Api\QuestionnaireController::class);
 });

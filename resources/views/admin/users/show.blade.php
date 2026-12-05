@@ -200,6 +200,14 @@
                             <span class="bg-[#adc6ff]/20 text-[#adc6ff] text-label-caps px-3 py-1 rounded-full uppercase font-bold tracking-wider">
                                 {{ $programPhase }}
                             </span>
+                            @if(isset($clientQuestionnaireResponses) && $clientQuestionnaireResponses->isNotEmpty())
+                                <button type="button"
+                                    onclick="const b = document.getElementById('ficha-questionnaire-body'); if (b) { b.classList.toggle('hidden'); b.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }"
+                                    class="bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-400/30 text-label-caps px-3 py-1 rounded-full uppercase font-bold tracking-wider inline-flex items-center gap-1 transition cursor-pointer no-print">
+                                    <span class="material-symbols-outlined text-[14px]">check_circle</span>
+                                    <span>Cuestionario llenado ({{ $clientQuestionnaireResponses->count() }})</span>
+                                </button>
+                            @endif
                         </div>
 
                         <p class="text-body-md text-[#c2c6d6] flex flex-wrap items-center gap-3">
@@ -350,6 +358,84 @@
                     </div>
                 </div>
             </div>
+
+            @if(isset($clientQuestionnaireResponses) && $clientQuestionnaireResponses->isNotEmpty())
+                @php
+                    $latestQResp = $clientQuestionnaireResponses->first();
+                @endphp
+                <!-- Cuestionario Llenado en la Ficha del Atleta -->
+                <div class="mt-5 pt-4 border-t border-white/10">
+                    <div class="bg-[#171c25]/90 rounded-xl border border-emerald-500/25 overflow-hidden">
+                        <div class="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <div class="w-9 h-9 rounded-lg bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">
+                                    <span class="material-symbols-outlined text-[20px]">assignment_turned_in</span>
+                                </div>
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <span class="text-label-caps text-emerald-300 uppercase font-bold">
+                                            {{ $latestQResp->questionnaire?->type_label ?? 'Cuestionario' }}
+                                        </span>
+                                        <span class="text-xs text-[#8c909f]">
+                                            &bull; Respondido el {{ ($latestQResp->submitted_at ?? $latestQResp->created_at)->format('d/m/Y h:i A') }}
+                                        </span>
+                                    </div>
+                                    <p class="text-sm font-bold text-[#dfe2f0] truncate">
+                                        {{ $latestQResp->questionnaire?->title ?? 'Cuestionario del Atleta' }}
+                                        @if($clientQuestionnaireResponses->count() > 1)
+                                            <span class="text-xs font-normal text-[#8c909f]">(+{{ $clientQuestionnaireResponses->count() - 1 }} más)</span>
+                                        @endif
+                                    </p>
+                                </div>
+                            </div>
+
+                            <button type="button"
+                                onclick="document.getElementById('ficha-questionnaire-body').classList.toggle('hidden'); document.getElementById('ficha-q-chevron').classList.toggle('rotate-180');"
+                                class="px-3.5 py-2 rounded-lg bg-[#262a34] hover:bg-[#353944] text-[#adc6ff] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 no-print">
+                                <span>Ver / Ocultar Cuestionario</span>
+                                <span id="ficha-q-chevron" class="material-symbols-outlined text-[16px] transition-transform">expand_more</span>
+                            </button>
+                        </div>
+
+                        <div id="ficha-questionnaire-body" class="border-t border-white/10 p-4 space-y-4 max-h-96 overflow-y-auto bg-[#141820]/70">
+                            @foreach($clientQuestionnaireResponses as $fIdx => $fResp)
+                                @if($clientQuestionnaireResponses->count() > 1)
+                                    <div class="flex items-center justify-between pt-1 {{ $fIdx > 0 ? 'border-t border-white/10 pt-3' : '' }}">
+                                        <span class="text-xs font-bold text-[#adc6ff]">
+                                            {{ $fResp->questionnaire?->title ?? 'Cuestionario' }} ({{ $fResp->questionnaire?->type_label ?? '' }})
+                                        </span>
+                                        <span class="text-[11px] text-[#8c909f]">
+                                            {{ ($fResp->submitted_at ?? $fResp->created_at)->format('d/m/Y h:i A') }}
+                                        </span>
+                                    </div>
+                                @endif
+                                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                                    @foreach(($fResp->answers ?? []) as $ans)
+                                        <div class="bg-[#1b2029] rounded-lg p-3 border border-white/5 space-y-1">
+                                            <p class="text-[11px] font-bold text-[#adc6ff] leading-snug">{{ $ans['question_text'] ?? 'Pregunta' }}</p>
+                                            @if(($ans['question_type'] ?? 'open') === 'checkbox')
+                                                <div class="flex flex-wrap gap-1 pt-1">
+                                                    @forelse(($ans['selected_options'] ?? []) as $opt)
+                                                        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-500/20 text-purple-200 border border-purple-400/30">
+                                                            &#10003; {{ $opt }}
+                                                        </span>
+                                                    @empty
+                                                        <span class="text-xs text-[#8c909f] italic">Sin selección</span>
+                                                    @endforelse
+                                                </div>
+                                            @else
+                                                <p class="text-xs text-[#dfe2f0] whitespace-pre-line">
+                                                    {{ !empty($ans['answer_text']) ? $ans['answer_text'] : 'Sin respuesta' }}
+                                                </p>
+                                            @endif
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                </div>
+            @endif
         </section>
 
         <!-- ========================================================================= -->
@@ -559,12 +645,33 @@
                                                 @if($evalLog->weight)
                                                     <span class="text-xs font-semibold text-[#adc6ff]">{{ number_format((float)$evalLog->weight, 1) }} kg</span>
                                                 @endif
+                                                @if($evalLog->request_review_questionnaire && !$evalLog->review_questionnaire_completed_at)
+                                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30">
+                                                        Alerta revisión activa
+                                                    </span>
+                                                @elseif($evalLog->review_questionnaire_completed_at)
+                                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                                                        Revisión contestada &#10003;
+                                                    </span>
+                                                @endif
                                             </div>
                                             @if($evalLog->comments)
                                                 <p class="text-[11px] text-[#8c909f] truncate mt-0.5">{{ $evalLog->comments }}</p>
                                             @endif
                                         </div>
                                         <div class="flex items-center gap-1.5 shrink-0">
+                                            <form action="{{ route('admin.users.progress.toggle-review-alert', ['user' => $user->id, 'progress' => $evalLog->id]) }}" method="POST" class="inline">
+                                                @csrf
+                                                @method('PATCH')
+                                                @php
+                                                    $isAlertActive = $evalLog->request_review_questionnaire && !$evalLog->review_questionnaire_completed_at;
+                                                @endphp
+                                                <button type="submit"
+                                                    class="p-1.5 rounded-lg {{ $isAlertActive ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300' : 'bg-[#262a34] hover:bg-[#353944] text-[#8c909f] hover:text-amber-300' }} transition cursor-pointer"
+                                                    title="{{ $isAlertActive ? 'Desactivar alerta de cuestionario de revisión' : 'Activar alerta al cliente para llenar cuestionario de revisión' }}">
+                                                    <span class="material-symbols-outlined text-[16px]">{{ $isAlertActive ? 'notifications_active' : 'notifications_none' }}</span>
+                                                </button>
+                                            </form>
                                             <a href="{{ route('admin.users.progress.edit', ['user' => $user->id, 'progress' => $evalLog->id]) }}"
                                                 class="p-1.5 rounded-lg bg-[#262a34] hover:bg-[#353944] text-[#adc6ff] transition"
                                                 title="Editar evaluación">
@@ -1177,6 +1284,113 @@
             </div>
         </section>
 
+        @if($user->role === 'client')
+            <!-- ========================================================================= -->
+            <!-- CUESTIONARIOS DEL CLIENTE (BASE Y REVISIONES)                             -->
+            <!-- ========================================================================= -->
+            <section class="bg-[#1b2029] rounded-xl p-6 shadow-xl space-y-5 border border-white/5">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div>
+                        <h3 class="text-headline-md text-[#dfe2f0] flex items-center gap-2">
+                            <span class="material-symbols-outlined text-[#adc6ff]">assignment</span>
+                            <span>Cuestionarios del Atleta ({{ $clientQuestionnaireResponses->count() }})</span>
+                        </h3>
+                        <p class="text-body-sm text-[#8c909f]">
+                            Historial de cuestionarios respondidos por {{ $user->name }} y enlaces directos para enviarle nuevos formularios.
+                        </p>
+                    </div>
+                </div>
+
+                @if($coachActiveQuestionnaires->isNotEmpty())
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 no-print">
+                        @foreach($coachActiveQuestionnaires as $qItem)
+                            @php
+                                $qLinks = $questionnaireShareLinks[$qItem->id] ?? null;
+                            @endphp
+                            @if($qLinks)
+                                <div class="bg-[#171c25] rounded-xl p-3.5 border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div class="min-w-0">
+                                        <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full {{ $qItem->type === 'review' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-indigo-500/20 text-indigo-300' }}">
+                                            {{ $qItem->type_label }}
+                                        </span>
+                                        <p class="text-sm font-bold text-[#dfe2f0] truncate mt-1">{{ $qItem->title }}</p>
+                                    </div>
+                                    <div class="flex items-center gap-1.5 shrink-0">
+                                        <button type="button"
+                                            onclick="navigator.clipboard.writeText('{{ $qLinks['url'] }}').then(() => alert('Enlace copiado para {{ addslashes($user->name) }}')).catch(() => prompt('Copia este enlace:', '{{ $qLinks['url'] }}'))"
+                                            class="px-2.5 py-1.5 rounded-lg bg-[#262a34] hover:bg-[#353944] text-[#adc6ff] text-xs font-bold transition cursor-pointer">
+                                            Copiar enlace
+                                        </button>
+                                        <a href="{{ $qLinks['whatsapp_url'] }}" target="_blank"
+                                            class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition">
+                                            WhatsApp
+                                        </a>
+                                    </div>
+                                </div>
+                            @endif
+                        @endforeach
+                    </div>
+                @endif
+
+                @if($clientQuestionnaireResponses->isEmpty())
+                    <div class="bg-[#171c25] rounded-xl p-6 text-center text-body-sm text-[#8c909f] border border-dashed border-white/10">
+                        Este cliente aún no ha respondido ningún cuestionario. Compártele el enlace web arriba o pídele que lo responda desde su app móvil.
+                    </div>
+                @else
+                    <div class="space-y-3">
+                        @foreach($clientQuestionnaireResponses as $rIdx => $qResp)
+                            <div class="bg-[#171c25] rounded-xl border border-white/5 overflow-hidden">
+                                <button type="button"
+                                    onclick="document.getElementById('q-resp-body-{{ $rIdx }}').classList.toggle('hidden')"
+                                    class="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#262a34]/60 transition cursor-pointer">
+                                    <div class="flex items-center gap-3 flex-wrap min-w-0">
+                                        <span class="text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full {{ ($qResp->questionnaire?->type ?? 'onboarding') === 'review' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-indigo-500/20 text-indigo-300' }}">
+                                            {{ $qResp->questionnaire?->type_label ?? 'Cuestionario' }}
+                                        </span>
+                                        <span class="text-sm font-bold text-[#dfe2f0] truncate">
+                                            {{ $qResp->questionnaire?->title ?? 'Cuestionario respondido' }}
+                                        </span>
+                                        <span class="text-xs text-[#8c909f]">
+                                            &bull; {{ count($qResp->answers ?? []) }} respuestas
+                                        </span>
+                                    </div>
+                                    <div class="flex items-center gap-2 shrink-0">
+                                        <span class="text-xs text-[#c2c6d6] bg-[#262a34] px-2.5 py-1 rounded-lg">
+                                            {{ ($qResp->submitted_at ?? $qResp->created_at)->format('d/m/Y h:i A') }}
+                                        </span>
+                                        <span class="material-symbols-outlined text-[#8c909f]">expand_more</span>
+                                    </div>
+                                </button>
+
+                                <div id="q-resp-body-{{ $rIdx }}" class="hidden border-t border-white/5 p-4 grid grid-cols-1 md:grid-cols-2 gap-3 bg-[#141820]/70">
+                                    @foreach(($qResp->answers ?? []) as $ans)
+                                        <div class="bg-[#1b2029] rounded-lg p-3 border border-white/5 space-y-1">
+                                            <p class="text-xs font-bold text-[#adc6ff]">{{ $ans['question_text'] ?? 'Pregunta' }}</p>
+                                            @if(($ans['question_type'] ?? 'open') === 'checkbox')
+                                                <div class="flex flex-wrap gap-1.5 pt-1">
+                                                    @forelse(($ans['selected_options'] ?? []) as $opt)
+                                                        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-500/20 text-purple-200 border border-purple-400/30">
+                                                            &#10003; {{ $opt }}
+                                                        </span>
+                                                    @empty
+                                                        <span class="text-xs text-[#8c909f] italic">Sin selección</span>
+                                                    @endforelse
+                                                </div>
+                                            @else
+                                                <p class="text-xs text-[#dfe2f0] whitespace-pre-line">
+                                                    {{ !empty($ans['answer_text']) ? $ans['answer_text'] : 'Sin respuesta' }}
+                                                </p>
+                                            @endif
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+            </section>
+        @endif
+
         @if($user->role === 'coach' && $user->clients->count() > 0)
             <!-- Lista de Clientes Asignados (Si el perfil visitado es un Coach) -->
             <section class="bg-[#1b2029] rounded-xl p-6 shadow-xl space-y-4 border border-white/5">
@@ -1270,6 +1484,42 @@
                     <label class="block text-xs font-bold uppercase tracking-wider text-[#8c909f] mb-1">Dictamen Clínico del Coach / Notas del Mes</label>
                     <textarea name="comments" rows="3" placeholder="Escribe las observaciones del mes, ajustes de agua, cardio o postura..."
                         class="w-full rounded-lg bg-[#171c25] border border-white/10 px-3 py-2 text-sm text-[#dfe2f0] focus:outline-none focus:border-[#adc6ff]"></textarea>
+                </div>
+
+                @php
+                    $reviewQuestionnairesForModal = ($coachActiveQuestionnaires ?? collect())->where('type', 'review')->values();
+                @endphp
+                <div class="rounded-xl bg-amber-500/10 border border-amber-400/30 p-4 space-y-2.5">
+                    <label class="flex items-start gap-3 cursor-pointer">
+                        <input type="checkbox" name="request_review_questionnaire" value="1"
+                            {{ $reviewQuestionnairesForModal->isEmpty() ? 'disabled' : '' }}
+                            class="mt-0.5 rounded border-amber-400/50 bg-[#171c25] text-amber-500 focus:ring-amber-500 w-4 h-4">
+                        <div class="space-y-0.5">
+                            <span class="text-sm font-bold text-amber-200 flex items-center gap-1.5">
+                                <span class="material-symbols-outlined text-[18px] text-amber-400">notifications_active</span>
+                                <span>Activar alerta al cliente para llenar cuestionario de seguimiento</span>
+                            </span>
+                            <p class="text-xs text-[#c2c6d6]">
+                                Al activar esta opción, al cliente le aparecerá una alerta en su app móvil y panel web para responder el cuestionario de revisión.
+                            </p>
+                        </div>
+                    </label>
+
+                    @if($reviewQuestionnairesForModal->isNotEmpty())
+                        <div class="pl-7">
+                            <select name="review_questionnaire_id"
+                                class="w-full rounded-lg bg-[#171c25] border border-white/10 px-3 py-2 text-xs text-[#dfe2f0] focus:outline-none focus:border-amber-400">
+                                @foreach($reviewQuestionnairesForModal as $rq)
+                                    <option value="{{ $rq->id }}">{{ $rq->title }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    @else
+                        <p class="pl-7 text-[11px] text-amber-300">
+                            Aún no tienes un cuestionario activo de tipo "Cada Revisión".
+                            <a href="{{ route('admin.questionnaires.create', ['type' => 'review']) }}" class="underline font-bold">Crear cuestionario de revisión</a>.
+                        </p>
+                    @endif
                 </div>
 
                 <div class="flex justify-end gap-3 pt-3 border-t border-white/10">
@@ -1424,3 +1674,7 @@
         }
     </script>
 @endsection
+
+@push('scripts')
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+@endpush

@@ -202,6 +202,7 @@
 @endsection
 
 @push('scripts')
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <script>
     document.addEventListener('DOMContentLoaded', function() {
         const deleteButtons = document.querySelectorAll('.delete-btn');
@@ -209,26 +210,31 @@
             button.addEventListener('click', function(e) {
                 e.preventDefault();
                 const form = this.closest('form');
-                
-                Swal.fire({
-                    title: '¿Estás seguro?',
-                    text: "No podrás revertir esto, se eliminarán las fotos de progreso asociadas.",
-                    icon: 'warning',
-                    showCancelButton: true,
-                    confirmButtonColor: '#ef4444',
-                    cancelButtonColor: '#64748b',
-                    confirmButtonText: 'Sí, eliminar',
-                    cancelButtonText: 'Cancelar',
-                    customClass: {
-                        popup: 'rounded-2xl',
-                        confirmButton: 'rounded-xl',
-                        cancelButton: 'rounded-xl'
-                    }
-                }).then((result) => {
-                    if (result.isConfirmed) {
-                        form.submit();
-                    }
-                });
+                if (!form) return;
+
+                if (typeof Swal !== 'undefined') {
+                    Swal.fire({
+                        title: '¿Estás seguro?',
+                        text: "No podrás revertir esto, se eliminarán las fotos de progreso asociadas.",
+                        icon: 'warning',
+                        showCancelButton: true,
+                        confirmButtonColor: '#ef4444',
+                        cancelButtonColor: '#64748b',
+                        confirmButtonText: 'Sí, eliminar',
+                        cancelButtonText: 'Cancelar',
+                        customClass: {
+                            popup: 'rounded-2xl',
+                            confirmButton: 'rounded-xl',
+                            cancelButton: 'rounded-xl'
+                        }
+                    }).then((result) => {
+                        if (result.isConfirmed) {
+                            form.submit();
+                        }
+                    });
+                } else if (confirm('¿Estás seguro? No podrás revertir esto y se eliminarán las fotos de progreso asociadas.')) {
+                    form.submit();
+                }
             });
         });
     });

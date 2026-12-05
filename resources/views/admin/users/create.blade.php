@@ -253,6 +253,56 @@
                                 </div>
                             </div>
                         </div>
+
+                        @if(isset($onboardingQuestionnaire) && $onboardingQuestionnaire && $onboardingQuestionnaire->questions->isNotEmpty())
+                            <div class="sm:col-span-6 mt-2">
+                                <input type="hidden" name="questionnaire_id" value="{{ $onboardingQuestionnaire->id }}">
+                                <div class="rounded-xl border border-indigo-200 bg-indigo-50/50 overflow-hidden">
+                                    <button type="button"
+                                        onclick="document.getElementById('onboarding_q_body').classList.toggle('hidden'); document.getElementById('onboarding_q_chevron').classList.toggle('rotate-180');"
+                                        class="w-full px-4 py-3.5 flex items-center justify-between text-left hover:bg-indigo-100/50 transition cursor-pointer">
+                                        <div>
+                                            <span class="text-sm font-bold text-indigo-950 block">
+                                                Cuestionario Base de Nuevo Cliente (Opcional — llenar ahora en consulta)
+                                            </span>
+                                            <span class="text-xs text-indigo-700">
+                                                {{ $onboardingQuestionnaire->title }} ({{ $onboardingQuestionnaire->questions->count() }} preguntas). Si lo dejas vacío, el cliente podrá llenarlo desde su web o app móvil.
+                                            </span>
+                                        </div>
+                                        <svg id="onboarding_q_chevron" class="w-5 h-5 text-indigo-600 transition-transform shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                                        </svg>
+                                    </button>
+
+                                    <div id="onboarding_q_body" class="hidden border-t border-indigo-200 bg-white p-4 space-y-4 max-h-[460px] overflow-y-auto">
+                                        @foreach($onboardingQuestionnaire->questions as $qIdx => $q)
+                                            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                                                <label class="block text-xs font-bold text-slate-800">
+                                                    {{ $qIdx + 1 }}. {{ $q->question_text }}
+                                                </label>
+                                                @if($q->question_type === 'checkbox')
+                                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                                        @foreach(($q->options ?? []) as $opt)
+                                                            <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                                                                <input type="checkbox"
+                                                                    name="questionnaire_answers[{{ $q->id }}][]"
+                                                                    value="{{ $opt }}"
+                                                                    class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                                                                <span>{{ $opt }}</span>
+                                                            </label>
+                                                        @endforeach
+                                                    </div>
+                                                @else
+                                                    <textarea name="questionnaire_answers[{{ $q->id }}]" rows="2"
+                                                        placeholder="Respuesta del cliente (opcional)..."
+                                                        class="w-full rounded-lg border-slate-300 text-xs py-1.5 px-2.5 focus:border-indigo-500 focus:ring-indigo-500"></textarea>
+                                                @endif
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                </div>
+                            </div>
+                        @endif
                     </div>
 
                     <div class="sm:col-span-3">

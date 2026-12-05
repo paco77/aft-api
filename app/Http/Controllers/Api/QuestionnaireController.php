@@ -1,0 +1,502 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\ClientProgressLog;
+use App\Models\CoachQuestionnaire;
+use App\Models\QuestionnaireQuestion;
+use App\Models\QuestionnaireResponse;
+use App\Models\User;
+use App\Services\QuestionnairePdfParser;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Validation\Rule;
+
+class QuestionnaireController extends Controller
+{
+    /**
+     * Lista cuestionarios:
+     * - Cliente: cuestionarios activos de su coach (filtrable por ?type=onboarding|review) con estado de respuesta.
+     * - Coach: sus propios cuestionarios (activos e inactivos).
+     * - Admin: todos los cuestionarios (filtrable por ?coach_id= y ?type=).
+     */
+    public function index(Request $request)
+    {
+        $user = $request->user();
+        $type = $request->query('type');
+
+        $query = CoachQuestionnaire::with('questions')->withCount('responses')->latest();
+
+        if ($type && in_array($type, [CoachQuestionnaire::TYPE_ONBOARDING, CoachQuestionnaire::TYPE_REVIEW])) {
+            $query->where('type', $type);
+        }
+
+        if ($user->role === 'client') {
+            if (!$user->coach_id) {
+                return response()->json([]);
+            }
+            $query->where('coach_id', $user->coach_id)->where('is_active', true);
+
+            $questionnaires = $query->get();
+            $clientResponses = QuestionnaireResponse::where('client_id', $user->id)
+                ->whereIn('coach_questionnaire_id', $questionnaires->pluck('id'))
+                ->latest('submitted_at')
+                ->get()
+                ->groupBy('coach_questionnaire_id');
+
+            return response()->json($questionnaires->map(function ($q) use ($clientResponses) {
+                $resps = $clientResponses->get($q->id, collect());
+                return [
+                    'id' => $q->id,
+                    'coach_id' => $q->coach_id,
+                    'title' => $q->title,
+                    'description' => $q->description,
+                    'type' => $q->type,
+                    'type_label' => $q->type_label,
+                    'is_active' => $q->is_active,
+                    'already_submitted' => $resps->isNotEmpty(),
+                    'submissions_count' => $resps->count(),
+                    'last_submitted_at' => $resps->first()?->submitted_at,
+                    'questions' => $q->questions,
+                ];
+            }));
+        }
+
+        if ($user->role === 'coach') {
+            $query->where('coach_id', $user->id);
+        } elseif ($request->filled('coach_id')) {
+            $query->where('coach_id', $request->query('coach_id'));
+        }
+
+        return response()->json($query->get());
+    }
+
+    public function show(Request $request, CoachQuestionnaire $questionnaire)
+    {
+        $user = $request->user();
+
+        if ($user->role === 'client') {
+            if ((int) $questionnaire->coach_id !== (int) $user->coach_id || !$questionnaire->is_active) {
+                return response()->json(['message' => 'No tienes acceso a este cuestionario.'], 403);
+            }
+        } elseif ($user->role === 'coach' && (int) $questionnaire->coach_id !== (int) $user->id) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+
+        $questionnaire->load('questions');
+
+        return response()->json($questionnaire);
+    }
+
+    public function store(Request $request)
+    {
+        $user = $request->user();
+        if (!in_array($user->role, ['admin', 'super_admin', 'coach'])) {
+            return response()->json(['message' => 'Solo coaches y administradores pueden crear cuestionarios.'], 403);
+        }
+
+        $validated = $this->validatePayload($request);
+
+        $questionnaire = DB::transaction(function () use ($validated, $user) {
+            $q = CoachQuestionnaire::create([
+                'coach_id' => $user->id,
+                'title' => trim($validated['title']),
+                'description' => !empty($validated['description']) ? trim($validated['description']) : null,
+                'type' => $validated['type'],
+                'is_active' => (bool) ($validated['is_active'] ?? true),
+            ]);
+
+            foreach (array_values($validated['questions']) as $index => $qData) {
+                $q->questions()->create([
+                    'question_text' => trim($qData['question_text']),
+                    'question_type' => $qData['question_type'],
+                    'options' => $qData['question_type'] === QuestionnaireQuestion::TYPE_CHECKBOX ? $qData['options'] : null,
+                    'is_required' => (bool) ($qData['is_required'] ?? true),
+                    'sort_order' => $index,
+                ]);
+            }
+
+            return $q;
+        });
+
+        return response()->json($questionnaire->load('questions'), 201);
+    }
+
+    public function update(Request $request, CoachQuestionnaire $questionnaire)
+    {
+        $user = $request->user();
+        if (!in_array($user->role, ['admin', 'super_admin', 'coach'])) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+        if ($user->role === 'coach' && (int) $questionnaire->coach_id !== (int) $user->id) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+
+        $validated = $this->validatePayload($request);
+
+        DB::transaction(function () use ($questionnaire, $validated) {
+            $questionnaire->update([
+                'title' => trim($validated['title']),
+                'description' => !empty($validated['description']) ? trim($validated['description']) : null,
+                'type' => $validated['type'],
+                'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $questionnaire->is_active,
+            ]);
+
+            $questionnaire->questions()->delete();
+            foreach (array_values($validated['questions']) as $index => $qData) {
+                $questionnaire->questions()->create([
+                    'question_text' => trim($qData['question_text']),
+                    'question_type' => $qData['question_type'],
+                    'options' => $qData['question_type'] === QuestionnaireQuestion::TYPE_CHECKBOX ? $qData['options'] : null,
+                    'is_required' => (bool) ($qData['is_required'] ?? true),
+                    'sort_order' => $index,
+                ]);
+            }
+        });
+
+        return response()->json($questionnaire->fresh()->load('questions'));
+    }
+
+    public function destroy(Request $request, CoachQuestionnaire $questionnaire)
+    {
+        $user = $request->user();
+        if (!in_array($user->role, ['admin', 'super_admin', 'coach'])) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+        if ($user->role === 'coach' && (int) $questionnaire->coach_id !== (int) $user->id) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+
+        $questionnaire->delete();
+
+        return response()->json(['message' => 'Cuestionario eliminado correctamente.']);
+    }
+
+    /**
+     * Importa un PDF temporalmente, extrae preguntas y crea el cuestionario (o devuelve el preview)
+     * eliminando el archivo PDF inmediatamente después de procesarlo.
+     */
+    public function importPdf(Request $request, QuestionnairePdfParser $parser)
+    {
+        $user = $request->user();
+        if (!in_array($user->role, ['admin', 'super_admin', 'coach'])) {
+            return response()->json(['message' => 'Solo coaches y administradores pueden importar cuestionarios.'], 403);
+        }
+
+        $request->validate([
+            'pdf_file' => 'required|file|mimes:pdf|max:10240',
+            'title' => 'nullable|string|max:255',
+            'description' => 'nullable|string',
+            'type' => ['nullable', Rule::in([CoachQuestionnaire::TYPE_ONBOARDING, CoachQuestionnaire::TYPE_REVIEW])],
+            'create_directly' => 'nullable|boolean',
+        ]);
+
+        $uploaded = $request->file('pdf_file');
+        $originalBaseName = pathinfo($uploaded->getClientOriginalName(), PATHINFO_FILENAME);
+        $titleSuggestion = trim(preg_replace('/[_\-]+/', ' ', $originalBaseName)) ?: 'Cuestionario Importado';
+
+        $storedPath = $uploaded->store('temp_questionnaires', 'local');
+        $fullPath = Storage::disk('local')->path($storedPath);
+
+        try {
+            $questions = $parser->parseFile($fullPath);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'message' => 'No se pudo leer el contenido del archivo PDF.',
+            ], 422);
+        } finally {
+            Storage::disk('local')->delete($storedPath);
+            if (file_exists($fullPath)) {
+                @unlink($fullPath);
+            }
+        }
+
+        if (empty($questions)) {
+            return response()->json([
+                'message' => 'No se detectaron preguntas en el PDF. Verifica que contenga texto seleccionable.',
+            ], 422);
+        }
+
+        if ($request->boolean('create_directly', true)) {
+            $title = trim((string) $request->input('title')) ?: $titleSuggestion;
+            $type = $request->input('type') ?: CoachQuestionnaire::TYPE_ONBOARDING;
+
+            $questionnaire = DB::transaction(function () use ($user, $title, $request, $type, $questions) {
+                $q = CoachQuestionnaire::create([
+                    'coach_id' => $user->id,
+                    'title' => $title,
+                    'description' => !empty($request->input('description')) ? trim((string) $request->input('description')) : null,
+                    'type' => $type,
+                    'is_active' => true,
+                ]);
+
+                foreach (array_values($questions) as $index => $qData) {
+                    $q->questions()->create([
+                        'question_text' => trim($qData['question_text']),
+                        'question_type' => $qData['question_type'],
+                        'options' => $qData['question_type'] === QuestionnaireQuestion::TYPE_CHECKBOX ? $qData['options'] : null,
+                        'is_required' => (bool) ($qData['is_required'] ?? true),
+                        'sort_order' => $index,
+                    ]);
+                }
+
+                return $q;
+            });
+
+            return response()->json([
+                'questionnaire' => $questionnaire->load('questions'),
+                'pdf_deleted' => true,
+            ], 201);
+        }
+
+        return response()->json([
+            'title_suggestion' => $titleSuggestion,
+            'questions' => $questions,
+            'total_count' => count($questions),
+            'pdf_deleted' => true,
+        ]);
+    }
+
+    /**
+     * Enviar respuestas de un cuestionario (cliente o coach en nombre de su cliente).
+     */
+    public function submitResponse(Request $request, CoachQuestionnaire $questionnaire)
+    {
+        $user = $request->user();
+        $questionnaire->load('questions');
+
+        if ($user->role === 'client') {
+            if ((int) $questionnaire->coach_id !== (int) $user->coach_id || !$questionnaire->is_active) {
+                return response()->json(['message' => 'No tienes acceso a este cuestionario.'], 403);
+            }
+            $clientId = $user->id;
+        } else {
+            $request->validate([
+                'client_id' => 'required|integer|exists:users,id',
+            ]);
+            $client = User::findOrFail($request->input('client_id'));
+            if ($user->role === 'coach' && ((int) $questionnaire->coach_id !== (int) $user->id || (int) $client->coach_id !== (int) $user->id)) {
+                return response()->json(['message' => 'Unauthorized'], 403);
+            }
+            $clientId = $client->id;
+        }
+
+        $request->validate([
+            'client_progress_log_id' => 'nullable|integer|exists:client_progress_logs,id',
+            'answers' => 'required|array',
+        ]);
+
+        // Soporta mapa { question_id: valor } o lista [{ question_id, answer_text, selected_options }]
+        $rawAnswers = $request->input('answers', []);
+        $answersByQuestion = [];
+        foreach ($rawAnswers as $key => $item) {
+            if (is_array($item) && isset($item['question_id'])) {
+                $answersByQuestion[(int) $item['question_id']] = $item;
+            } else {
+                $answersByQuestion[(int) $key] = $item;
+            }
+        }
+
+        $structuredAnswers = [];
+        foreach ($questionnaire->questions as $question) {
+            $raw = $answersByQuestion[$question->id] ?? null;
+
+            if ($question->question_type === QuestionnaireQuestion::TYPE_CHECKBOX) {
+                $selectedRaw = is_array($raw) && array_key_exists('selected_options', $raw)
+                    ? $raw['selected_options']
+                    : (is_array($raw) ? $raw : []);
+
+                $selected = array_values(array_filter(array_map('trim', (array) $selectedRaw), fn ($v) => $v !== ''));
+                $allowedOptions = is_array($question->options) ? $question->options : [];
+                $selected = array_values(array_intersect($selected, $allowedOptions));
+
+                if ($question->is_required && count($selected) === 0) {
+                    return response()->json([
+                        'message' => "Debes seleccionar al menos una opción en: {$question->question_text}",
+                        'errors' => ["answers.{$question->id}" => ["Pregunta obligatoria."]],
+                    ], 422);
+                }
+
+                $structuredAnswers[] = [
+                    'question_id' => $question->id,
+                    'question_text' => $question->question_text,
+                    'question_type' => $question->question_type,
+                    'answer_text' => null,
+                    'selected_options' => $selected,
+                ];
+            } else {
+                $textRaw = is_array($raw) && array_key_exists('answer_text', $raw)
+                    ? $raw['answer_text']
+                    : (is_string($raw) ? $raw : '');
+                $text = trim((string) $textRaw);
+
+                if ($question->is_required && $text === '') {
+                    return response()->json([
+                        'message' => "La pregunta es obligatoria: {$question->question_text}",
+                        'errors' => ["answers.{$question->id}" => ["Pregunta obligatoria."]],
+                    ], 422);
+                }
+
+                $structuredAnswers[] = [
+                    'question_id' => $question->id,
+                    'question_text' => $question->question_text,
+                    'question_type' => $question->question_type,
+                    'answer_text' => $text,
+                    'selected_options' => [],
+                ];
+            }
+        }
+
+        $response = QuestionnaireResponse::create([
+            'coach_questionnaire_id' => $questionnaire->id,
+            'client_id' => $clientId,
+            'client_progress_log_id' => $request->input('client_progress_log_id'),
+            'answers' => $structuredAnswers,
+            'submitted_at' => now(),
+        ]);
+
+        // Si existía una alerta pendiente de revisión para este cliente, marcarla como completada
+        $pendingLogQuery = ClientProgressLog::where('client_id', $clientId)
+            ->where('request_review_questionnaire', true)
+            ->whereNull('review_questionnaire_completed_at');
+
+        if ($request->filled('client_progress_log_id')) {
+            $pendingLogQuery->where('id', $request->input('client_progress_log_id'));
+        } else {
+            $pendingLogQuery->where(function ($q) use ($questionnaire) {
+                $q->where('review_questionnaire_id', $questionnaire->id)
+                  ->orWhereNull('review_questionnaire_id');
+            });
+        }
+
+        $pendingLog = $pendingLogQuery->latest('recorded_at')->latest('id')->first();
+        if ($pendingLog && ($questionnaire->type === CoachQuestionnaire::TYPE_REVIEW || (int) $pendingLog->review_questionnaire_id === (int) $questionnaire->id)) {
+            $pendingLog->update(['review_questionnaire_completed_at' => now()]);
+            if (!$response->client_progress_log_id) {
+                $response->update(['client_progress_log_id' => $pendingLog->id]);
+            }
+        }
+
+        return response()->json($response->load('client:id,name,email'), 201);
+    }
+
+    /**
+     * Devuelve las alertas pendientes de cuestionarios de seguimiento (revisión) para el cliente autenticado.
+     */
+    public function pendingAlerts(Request $request)
+    {
+        $user = $request->user();
+
+        $pendingLogs = ClientProgressLog::with(['reviewQuestionnaire.questions'])
+            ->where('client_id', $user->id)
+            ->where('request_review_questionnaire', true)
+            ->whereNull('review_questionnaire_completed_at')
+            ->latest('recorded_at')
+            ->latest('id')
+            ->get();
+
+        $alerts = [];
+        foreach ($pendingLogs as $log) {
+            $q = $log->reviewQuestionnaire;
+            if (!$q || !$q->is_active) {
+                continue;
+            }
+            $signedPath = URL::signedRoute('questionnaires.public.show', [
+                'questionnaire' => $q->id,
+                'client' => $user->id,
+            ], absolute: false);
+
+            $alerts[] = [
+                'progress_log_id' => $log->id,
+                'recorded_at' => $log->recorded_at,
+                'evaluation_comments' => $log->comments,
+                'questionnaire' => [
+                    'id' => $q->id,
+                    'title' => $q->title,
+                    'description' => $q->description,
+                    'type' => $q->type,
+                    'type_label' => $q->type_label,
+                    'questions' => $q->questions,
+                ],
+                'web_url' => url($signedPath),
+            ];
+        }
+
+        return response()->json([
+            'has_pending_review' => count($alerts) > 0,
+            'count' => count($alerts),
+            'pending_reviews' => $alerts,
+        ]);
+    }
+
+    /**
+     * Consultar respuestas de un cuestionario.
+     */
+    public function responses(Request $request, CoachQuestionnaire $questionnaire)
+    {
+        $user = $request->user();
+
+        if ($user->role === 'client') {
+            if ((int) $questionnaire->coach_id !== (int) $user->coach_id) {
+                return response()->json(['message' => 'Unauthorized'], 403);
+            }
+            $query = $questionnaire->responses()->where('client_id', $user->id);
+        } elseif ($user->role === 'coach') {
+            if ((int) $questionnaire->coach_id !== (int) $user->id) {
+                return response()->json(['message' => 'Unauthorized'], 403);
+            }
+            $query = $questionnaire->responses()->with('client:id,name,email');
+            if ($request->filled('client_id')) {
+                $query->where('client_id', $request->query('client_id'));
+            }
+        } else {
+            $query = $questionnaire->responses()->with('client:id,name,email');
+            if ($request->filled('client_id')) {
+                $query->where('client_id', $request->query('client_id'));
+            }
+        }
+
+        return response()->json($query->get());
+    }
+
+    private function validatePayload(Request $request): array
+    {
+        $validated = $request->validate([
+            'title' => 'required|string|max:255',
+            'description' => 'nullable|string',
+            'type' => ['required', Rule::in([CoachQuestionnaire::TYPE_ONBOARDING, CoachQuestionnaire::TYPE_REVIEW])],
+            'is_active' => 'nullable|boolean',
+            'questions' => 'required|array|min:1',
+            'questions.*.question_text' => 'required|string|max:1000',
+            'questions.*.question_type' => ['required', Rule::in([QuestionnaireQuestion::TYPE_OPEN, QuestionnaireQuestion::TYPE_CHECKBOX])],
+            'questions.*.is_required' => 'nullable|boolean',
+            'questions.*.options' => 'nullable|array',
+            'questions.*.options.*' => 'nullable|string|max:255',
+        ]);
+
+        foreach ($validated['questions'] as $idx => &$q) {
+            if ($q['question_type'] === QuestionnaireQuestion::TYPE_CHECKBOX) {
+                $cleanOptions = array_values(array_filter(
+                    array_map(fn ($opt) => trim((string) $opt), $q['options'] ?? []),
+                    fn ($opt) => $opt !== ''
+                ));
+
+                if (count($cleanOptions) === 0) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        "questions.{$idx}.options" => 'Las preguntas con opciones (check) deben incluir al menos una opción.',
+                    ]);
+                }
+
+                $q['options'] = $cleanOptions;
+            } else {
+                $q['options'] = null;
+            }
+        }
+        unset($q);
+
+        return $validated;
+    }
+}

@@ -47,7 +47,22 @@ class ClientProgressController extends Controller
             'back_photo' => 'nullable|image|max:20480',
             'comments' => 'nullable|string',
             'recorded_at' => 'required|date',
+            'request_review_questionnaire' => 'nullable|boolean',
+            'review_questionnaire_id' => 'nullable|integer|exists:coach_questionnaires,id',
         ]);
+
+        $requestAlert = $request->boolean('request_review_questionnaire');
+        $reviewQId = null;
+        if ($requestAlert) {
+            $coachIdForReview = $client->coach_id ?: $user->id;
+            $reviewQId = !empty($validated['review_questionnaire_id'])
+                ? (int) $validated['review_questionnaire_id']
+                : \App\Models\CoachQuestionnaire::where('coach_id', $coachIdForReview)
+                    ->where('type', \App\Models\CoachQuestionnaire::TYPE_REVIEW)
+                    ->where('is_active', true)
+                    ->latest()
+                    ->value('id');
+        }
 
         $logData = [
             'client_id' => $client->id,
@@ -55,6 +70,8 @@ class ClientProgressController extends Controller
             'weight' => $validated['weight'] ?? null,
             'measurements' => isset($validated['measurements']) ? json_decode($validated['measurements'], true) : null,
             'comments' => $validated['comments'] ?? null,
+            'request_review_questionnaire' => $requestAlert && $reviewQId !== null,
+            'review_questionnaire_id' => $reviewQId,
             'recorded_at' => $validated['recorded_at'],
         ];
 

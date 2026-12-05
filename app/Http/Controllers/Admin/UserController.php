@@ -3,10 +3,14 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\CoachQuestionnaire;
+use App\Models\QuestionnaireQuestion;
+use App\Models\QuestionnaireResponse;
 use App\Models\User;
 use App\Models\ClientProgressLog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\URL;
 use App\Traits\ImageUploadTrait;
 
 class UserController extends Controller
@@ -25,7 +29,14 @@ class UserController extends Controller
     public function create()
     {
         $coaches = User::where('role', 'coach')->get();
-        return view('admin.users.create', compact('coaches'));
+        $onboardingQuestionnaire = CoachQuestionnaire::with('questions')
+            ->where('coach_id', auth()->id())
+            ->where('type', CoachQuestionnaire::TYPE_ONBOARDING)
+            ->where('is_active', true)
+            ->latest()
+            ->first();
+
+        return view('admin.users.create', compact('coaches', 'onboardingQuestionnaire'));
     }
 
     public function store(Request $request)
@@ -152,10 +163,86 @@ class UserController extends Controller
             }
         }
 
-        $redirect = redirect()->route('admin.users.index')->with('success', 'Usuario creado correctamente.');
+        // Guardar respuestas del cuestionario base si el coach las llenó al crear el cliente
+        $questionnaireSaved = false;
+        if ($role === 'client' && $request->filled('questionnaire_id') && is_array($request->input('questionnaire_answers'))) {
+            $q = CoachQuestionnaire::with('questions')->find($request->input('questionnaire_id'));
+            if ($q && ((int) $q->coach_id === (int) auth()->id() || auth()->user()->isSuperAdmin())) {
+                $rawAnswers = $request->input('questionnaire_answers', []);
+                $structuredAnswers = [];
+                $hasAnyAnswer = false;
+
+                foreach ($q->questions as $question) {
+                    $val = $rawAnswers[$question->id] ?? null;
+                    if ($question->question_type === QuestionnaireQuestion::TYPE_CHECKBOX) {
+                        $selected = is_array($val)
+                            ? array_values(array_filter(array_map('trim', $val), fn ($v) => $v !== ''))
+                            : [];
+                        $allowedOptions = is_array($question->options) ? $question->options : [];
+                        $selected = array_values(array_intersect($selected, $allowedOptions));
+                        if (count($selected) > 0) {
+                            $hasAnyAnswer = true;
+                        }
+                        $structuredAnswers[] = [
+                            'question_id' => $question->id,
+                            'question_text' => $question->question_text,
+                            'question_type' => $question->question_type,
+                            'answer_text' => null,
+                            'selected_options' => $selected,
+                        ];
+                    } else {
+                        $text = is_string($val) ? trim($val) : '';
+                        if ($text !== '') {
+                            $hasAnyAnswer = true;
+                        }
+                        $structuredAnswers[] = [
+                            'question_id' => $question->id,
+                            'question_text' => $question->question_text,
+                            'question_type' => $question->question_type,
+                            'answer_text' => $text,
+                            'selected_options' => [],
+                        ];
+                    }
+                }
+
+                if ($hasAnyAnswer) {
+                    QuestionnaireResponse::create([
+                        'coach_questionnaire_id' => $q->id,
+                        'client_id' => $user->id,
+                        'answers' => $structuredAnswers,
+                        'submitted_at' => now(),
+                    ]);
+                    $questionnaireSaved = true;
+                }
+            }
+        }
+
+        $redirect = redirect()->route('admin.users.index')->with('success', $questionnaireSaved
+            ? 'Usuario creado y cuestionario base guardado correctamente.'
+            : 'Usuario creado correctamente.'
+        );
 
         if ($request->boolean('notify_whatsapp') && !empty($user->phone)) {
-            $message = urlencode("Hola {$user->name}, tu cuenta ha sido creada. Tu usuario es: {$user->username} y tu contraseña es: {$request->password}. Puedes iniciar sesión en la app.");
+            $welcomeText = "Hola {$user->name}, tu cuenta ha sido creada. Tu usuario es: {$user->username} y tu contraseña es: {$request->password}. Puedes iniciar sesión en la app.";
+
+            // Si el cliente tiene un cuestionario inicial activo y no fue llenado en consulta, incluir enlace web directo
+            if ($role === 'client' && !$questionnaireSaved && $coach_id) {
+                $pendingOnboarding = CoachQuestionnaire::where('coach_id', $coach_id)
+                    ->where('type', CoachQuestionnaire::TYPE_ONBOARDING)
+                    ->where('is_active', true)
+                    ->latest()
+                    ->first();
+
+                if ($pendingOnboarding) {
+                    $publicLink = url(URL::signedRoute('questionnaires.public.show', [
+                        'questionnaire' => $pendingOnboarding->id,
+                        'client' => $user->id,
+                    ], absolute: false));
+                    $welcomeText .= "\n\nPor favor completa tu cuestionario inicial aquí (o desde tu app móvil): {$publicLink}";
+                }
+            }
+
+            $message = urlencode($welcomeText);
             $phone = preg_replace('/[^0-9]/', '', $user->phone);
             $redirect->with('whatsapp_url', "https://wa.me/{$phone}?text={$message}");
         }
@@ -504,6 +591,36 @@ class UserController extends Controller
         $groupedTrainingDays = $groupedDays->sortBy('day_number')->values();
         $planSessionsTotalCount = $groupedTrainingDays->sum('sessions_count');
 
+        // 8. Cuestionarios respondidos por este cliente y enlaces firmados de cuestionarios activos del coach
+        $clientQuestionnaireResponses = QuestionnaireResponse::with('questionnaire')
+            ->where('client_id', $user->id)
+            ->latest('submitted_at')
+            ->latest('id')
+            ->get();
+
+        $coachIdForQ = $user->coach_id ?: (auth()->user()->role === 'coach' ? auth()->id() : null);
+        $coachActiveQuestionnaires = $coachIdForQ
+            ? CoachQuestionnaire::where('coach_id', $coachIdForQ)
+                ->where('is_active', true)
+                ->orderByRaw("CASE WHEN type = 'onboarding' THEN 0 ELSE 1 END")
+                ->latest()
+                ->get()
+            : collect();
+
+        $questionnaireShareLinks = [];
+        $cleanPhone = preg_replace('/[^0-9]/', '', (string) $user->phone);
+        foreach ($coachActiveQuestionnaires as $qItem) {
+            $url = url(URL::signedRoute('questionnaires.public.show', [
+                'questionnaire' => $qItem->id,
+                'client' => $user->id,
+            ], absolute: false));
+            $waText = urlencode("Hola {$user->name}, por favor completa tu cuestionario \"{$qItem->title}\" aquí: {$url}");
+            $questionnaireShareLinks[$qItem->id] = [
+                'url' => $url,
+                'whatsapp_url' => $cleanPhone ? "https://wa.me/{$cleanPhone}?text={$waText}" : "https://wa.me/?text={$waText}",
+            ];
+        }
+
         return view('admin.users.show', compact(
             'user',
             'progressLogs',
@@ -544,7 +661,10 @@ class UserController extends Controller
             'globalRpe',
             'completedSessionsCount',
             'prescribedSessionsCount',
-            'adherenceRate'
+            'adherenceRate',
+            'clientQuestionnaireResponses',
+            'coachActiveQuestionnaires',
+            'questionnaireShareLinks'
         ));
     }
 
@@ -563,6 +683,8 @@ class UserController extends Controller
             'back_photo' => 'nullable|image|max:20480',
             'comments' => 'nullable|string',
             'recorded_at' => 'nullable|date',
+            'request_review_questionnaire' => 'nullable|boolean',
+            'review_questionnaire_id' => 'nullable|integer|exists:coach_questionnaires,id',
         ]);
 
         $measurements = [];
@@ -581,12 +703,29 @@ class UserController extends Controller
             }
         }
 
+        $requestAlert = $request->boolean('request_review_questionnaire');
+        $reviewQuestionnaireId = null;
+        if ($requestAlert) {
+            $coachIdForReview = $user->coach_id ?: auth()->id();
+            if (!empty($validated['review_questionnaire_id'])) {
+                $reviewQuestionnaireId = (int) $validated['review_questionnaire_id'];
+            } else {
+                $reviewQuestionnaireId = CoachQuestionnaire::where('coach_id', $coachIdForReview)
+                    ->where('type', CoachQuestionnaire::TYPE_REVIEW)
+                    ->where('is_active', true)
+                    ->latest()
+                    ->value('id');
+            }
+        }
+
         $progressLog = ClientProgressLog::create([
             'client_id' => $user->id,
             'coach_id' => auth()->id(),
             'weight' => $validated['weight'] ?? $user->weight,
             'measurements' => !empty($measurements) ? $measurements : null,
             'comments' => $validated['comments'] ?? 'Check-in mensual registrado',
+            'request_review_questionnaire' => $requestAlert && $reviewQuestionnaireId !== null,
+            'review_questionnaire_id' => $reviewQuestionnaireId,
             'recorded_at' => $validated['recorded_at'] ?? now(),
         ]);
 
@@ -899,11 +1038,15 @@ class UserController extends Controller
 
     public function destroyProgress(User $user, ClientProgressLog $progress)
     {
-        if (auth()->user()->role === 'coach' && ($user->role !== 'client' || $user->coach_id !== auth()->id())) {
+        if (
+            auth()->user()->role === 'coach'
+            && (int) $user->id !== (int) auth()->id()
+            && ($user->role !== 'client' || (int) $user->coach_id !== (int) auth()->id())
+        ) {
             abort(403, 'No tienes permiso para eliminar el progreso de este usuario.');
         }
 
-        if ($progress->client_id !== $user->id) {
+        if ((int) $progress->client_id !== (int) $user->id) {
             abort(404, 'Progreso no encontrado para este usuario.');
         }
 
@@ -920,6 +1063,56 @@ class UserController extends Controller
         $progress->delete();
 
         return back()->with('success', 'Registro de progreso eliminado correctamente.');
+    }
+
+    /**
+     * Activa o desactiva la alerta para que el cliente llene el cuestionario de seguimiento de esa revisión.
+     */
+    public function toggleReviewAlert(Request $request, User $user, ClientProgressLog $progress)
+    {
+        if (
+            auth()->user()->role === 'coach'
+            && (int) $user->id !== (int) auth()->id()
+            && ($user->role !== 'client' || (int) $user->coach_id !== (int) auth()->id())
+        ) {
+            abort(403, 'No tienes permiso para modificar alertas de este usuario.');
+        }
+
+        if ((int) $progress->client_id !== (int) $user->id) {
+            abort(404, 'Evaluación no encontrada para este usuario.');
+        }
+
+        $currentlyActive = $progress->request_review_questionnaire && is_null($progress->review_questionnaire_completed_at);
+
+        if ($currentlyActive) {
+            $progress->update([
+                'request_review_questionnaire' => false,
+            ]);
+            return back()->with('success', 'Alerta de cuestionario de seguimiento desactivada.');
+        }
+
+        $coachIdForReview = $user->coach_id ?: auth()->id();
+        $reviewQId = $request->input('review_questionnaire_id')
+            ?: $progress->review_questionnaire_id
+            ?: CoachQuestionnaire::where('coach_id', $coachIdForReview)
+                ->where('type', CoachQuestionnaire::TYPE_REVIEW)
+                ->where('is_active', true)
+                ->latest()
+                ->value('id');
+
+        if (!$reviewQId) {
+            return back()->withErrors([
+                'review_alert' => 'Primero crea y activa un cuestionario de tipo "Cada Revisión" en el módulo de Cuestionarios.',
+            ]);
+        }
+
+        $progress->update([
+            'request_review_questionnaire' => true,
+            'review_questionnaire_id' => $reviewQId,
+            'review_questionnaire_completed_at' => null,
+        ]);
+
+        return back()->with('success', 'Alerta activada: al cliente le aparecerá el aviso para llenar su cuestionario de seguimiento.');
     }
     public function toggleStatus(User $user)
     {

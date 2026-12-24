@@ -66,6 +66,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     // Nutrition Plans
     Route::get('/nutrition-plans/active', [NutritionPlanController::class, 'activePlan']);
     Route::post('/nutrition-plans/compare-options', [NutritionPlanController::class, 'compareOptionsPreview']);
+    Route::get('/nutrition-plans/{nutrition_plan}/meal-foods/{mealFood}/swap-suggestions', [NutritionPlanController::class, 'swapSuggestions']);
+    Route::post('/nutrition-plans/{nutrition_plan}/meal-foods/{mealFood}/swap', [NutritionPlanController::class, 'applyFoodSwap']);
     Route::apiResource('nutrition-plans', NutritionPlanController::class);
 
     // Steps

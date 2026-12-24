@@ -1116,12 +1116,17 @@ class UserController extends Controller
     }
     public function toggleStatus(User $user)
     {
-        if (!auth()->user()->isSuperAdmin()) {
-            abort(403, 'Solo el superadministrador puede activar o desactivar usuarios.');
+        $actor = auth()->user();
+        $canCoachManageClient = $actor->role === 'coach'
+            && $user->role === 'client'
+            && (int) $user->coach_id === (int) $actor->id;
+
+        if (!$actor->isSuperAdmin() && !$canCoachManageClient) {
+            abort(403, 'No tienes permiso para activar o desactivar este usuario.');
         }
 
         if ($user->id === auth()->id()) {
-            return back()->with('error', 'No puedes desactivar tu propia cuenta de superadministrador.');
+            return back()->with('error', 'No puedes desactivar tu propia cuenta.');
         }
 
         $isDeactivating = (bool) $user->is_active;

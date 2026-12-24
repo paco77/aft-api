@@ -305,4 +305,60 @@ class PlanUpdateAndProgressTest extends TestCase
         $resDelete->assertOk();
         $this->assertDatabaseMissing('client_progress_logs', ['id' => $progress->id]);
     }
+
+    public function test_bulk_workout_session_saves_and_persists_in_history(): void
+    {
+        Sanctum::actingAs($this->client);
+
+        $plan = MonthlyPlan::create([
+            'user_id' => $this->coach->id,
+            'assigned_client_id' => $this->client->id,
+            'month' => 'Diciembre',
+            'year' => 2026,
+            'days_per_week' => 1,
+            'split_type' => 'Full Body',
+        ]);
+
+        $day = TrainingDay::create([
+            'monthly_plan_id' => $plan->id,
+            'day_number' => 1,
+            'label' => 'Día 1',
+            'muscle_groups' => ['Espalda'],
+        ]);
+
+        $pe = PlannedExercise::create([
+            'training_day_id' => $day->id,
+            'exercise_id' => $this->exercise->id,
+            'sets' => 3,
+            'min_reps' => 8,
+            'max_reps' => 12,
+        ]);
+
+        $res = $this->postJson('/api/workouts/bulk', [
+            'training_day_id' => $day->id,
+            'start_time' => now()->subMinutes(45)->toIso8601String(),
+            'end_time' => now()->toIso8601String(),
+            'duration' => 45,
+            'comments' => 'Buena sesión',
+            'exercises' => [
+                [
+                    'planned_exercise_id' => $pe->id,
+                    'set_logs' => [
+                        ['set_number' => 1, 'weight' => 40, 'weight_lb' => 88.2, 'reps' => 10],
+                        ['set_number' => 2, 'weight' => 45, 'weight_lb' => 99.2, 'reps' => 8],
+                    ],
+                ],
+            ],
+        ]);
+
+        $res->assertCreated();
+        $this->assertSame(1, WorkoutSession::count());
+        $this->assertSame(1, ExerciseLog::count());
+        $this->assertSame(2, SetLog::count());
+
+        $historyRes = $this->getJson('/api/workouts/history');
+        $historyRes->assertOk();
+        $historyData = $historyRes->json('data') ?? $historyRes->json();
+        $this->assertCount(1, $historyData);
+    }
 }

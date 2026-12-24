@@ -18,23 +18,45 @@
                         </div>
                     </div>
                     <div>
-                        <h1 class="text-3xl font-bold text-gray-900 mt-12">{{ $nutritionPlan->name ?: 'Plan Personalizado' }}</h1>
+                        <div class="flex flex-wrap items-center gap-2 mt-12">
+                            <h1 class="text-3xl font-bold text-gray-900">{{ $nutritionPlan->name ?: 'Plan Personalizado' }}</h1>
+                            @php
+                                $modLabels = ['grams' => 'Por Gramos', 'equivalents' => 'Por Equivalentes', 'combined' => 'Combinado'];
+                                $modColors = ['grams' => 'bg-indigo-100 text-indigo-800', 'equivalents' => 'bg-emerald-100 text-emerald-800', 'combined' => 'bg-violet-100 text-violet-800'];
+                                $modKey = $nutritionPlan->modality ?: 'grams';
+                            @endphp
+                            <span class="px-2.5 py-0.5 text-xs font-bold rounded-full {{ $modColors[$modKey] ?? 'bg-indigo-100 text-indigo-800' }}">
+                                {{ $modLabels[$modKey] ?? 'Por Gramos' }}
+                            </span>
+                            <span class="px-2.5 py-0.5 text-xs font-bold rounded-full {{ ($nutritionPlan->status ?? 'published') === 'published' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200' }}">
+                                {{ ($nutritionPlan->status ?? 'published') === 'published' ? 'Publicado' : 'Borrador' }} · v{{ $nutritionPlan->current_version ?? 1 }}
+                            </span>
+                        </div>
                         <p class="text-gray-500 font-medium">Cliente: <span class="text-gray-800">{{ $nutritionPlan->client->name ?? 'N/A' }}</span></p>
                     </div>
                 </div>
-                <div class="flex gap-3">
-                    <a href="{{ route('admin.nutrition-plans.edit', $nutritionPlan) }}" class="text-white bg-blue-600 hover:bg-blue-700 font-medium rounded-lg text-sm px-4 py-2 flex items-center transition-colors">
-                        <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                <div class="flex flex-wrap gap-2">
+                    <a href="{{ route('admin.nutrition-plans.edit', $nutritionPlan) }}" class="text-white bg-blue-600 hover:bg-blue-700 font-medium rounded-lg text-sm px-3.5 py-2 flex items-center transition-colors">
+                        <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
                         Editar
+                    </a>
+                    <a href="{{ route('admin.nutrition-plans.substitutions', $nutritionPlan) }}" class="text-white bg-violet-600 hover:bg-violet-700 font-medium rounded-lg text-sm px-3.5 py-2 flex items-center transition-colors">
+                        Sustituciones
+                    </a>
+                    <a href="{{ route('admin.nutrition-plans.versions', $nutritionPlan) }}" class="text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 font-medium rounded-lg text-sm px-3.5 py-2 flex items-center transition-colors">
+                        Versiones (v{{ $nutritionPlan->current_version ?? 1 }})
+                    </a>
+                    <a href="{{ route('admin.nutrition-plans.patient-preview', $nutritionPlan) }}" class="text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 font-medium rounded-lg text-sm px-3.5 py-2 flex items-center transition-colors">
+                        Vista Paciente
                     </a>
                     <button type="button" 
                         onclick="openDuplicateNutritionModal({{ $nutritionPlan->id }}, '{{ addslashes($nutritionPlan->name ?: 'Plan Personalizado') }}', {{ $nutritionPlan->client_id ?? 'null' }})"
-                        class="text-white bg-emerald-600 hover:bg-emerald-700 font-medium rounded-lg text-sm px-4 py-2 flex items-center transition-colors">
-                        <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                        class="text-white bg-emerald-600 hover:bg-emerald-700 font-medium rounded-lg text-sm px-3.5 py-2 flex items-center transition-colors">
+                        <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
                         Duplicar
                     </button>
-                    <a href="{{ route('admin.nutrition-plans.pdf', $nutritionPlan) }}" class="text-white bg-indigo-600 hover:bg-indigo-700 font-medium rounded-lg text-sm px-4 py-2 flex items-center transition-colors">
-                        <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                    <a href="{{ route('admin.nutrition-plans.pdf', $nutritionPlan) }}" class="text-white bg-indigo-600 hover:bg-indigo-700 font-medium rounded-lg text-sm px-3.5 py-2 flex items-center transition-colors">
+                        <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
                         Exportar PDF
                     </a>
                     <form action="{{ route('admin.nutrition-plans.destroy', $nutritionPlan) }}" method="POST" class="inline-block" onsubmit="return confirm('¿Estás seguro de eliminar este plan de alimentación?');">
@@ -132,6 +154,35 @@
                     </div>
                 </div>
             </div>
+            @if($nutritionPlan->planExchanges->isNotEmpty())
+                <div class="bg-white rounded-2xl shadow-sm border border-emerald-200 p-6">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-base font-bold text-gray-900">Equivalentes Diarios</h3>
+                        <span class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
+                            {{ number_format($nutritionPlan->planExchanges->sum('daily_equivalents'), 2) }} eq/día
+                        </span>
+                    </div>
+                    <ul class="space-y-2 text-sm">
+                        @foreach($nutritionPlan->planExchanges as $pe)
+                            <li class="flex items-center justify-between py-1.5 border-b border-gray-50 last:border-0">
+                                <span class="flex items-center gap-2 text-gray-700 font-medium">
+                                    <span class="w-2.5 h-2.5 rounded-full" style="background-color: {{ $pe->exchangeGroup?->color ?: '#4f46e5' }}"></span>
+                                    {{ $pe->exchangeGroup?->short_name ?: $pe->exchangeGroup?->name }}
+                                </span>
+                                <span class="font-bold text-indigo-700">{{ number_format($pe->daily_equivalents, 2) }} eq</span>
+                            </li>
+                        @endforeach
+                    </ul>
+                    @if(isset($smaeCalculation))
+                        <div class="mt-4 pt-3 border-t border-gray-100 text-xs text-gray-600 space-y-1">
+                            <div class="flex justify-between"><span>Calculado:</span><span class="font-bold text-gray-900">{{ $smaeCalculation['totals']['calories'] }} kcal · Fibra {{ $smaeCalculation['totals']['fiber'] }} g</span></div>
+                            @if(($smaeCalculation['targets']['calories'] ?? 0) > 0)
+                                <div class="flex justify-between"><span>Cumplimiento calórico:</span><span class="font-bold text-emerald-700">{{ $smaeCalculation['compliance_pct']['calories'] }}%</span></div>
+                            @endif
+                        </div>
+                    @endif
+                </div>
+            @endif
         </div>
 
         <!-- Meals List -->
@@ -176,6 +227,17 @@
                         @endif
                     </div>
                     <div class="p-0">
+                        @if($meal->exchanges->isNotEmpty())
+                            <div class="px-6 py-3 bg-emerald-50/50 border-b border-emerald-100 flex flex-wrap items-center gap-2">
+                                <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-800 mr-1">Equivalentes:</span>
+                                @foreach($meal->exchanges->where('option', 1) as $ex)
+                                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold text-white"
+                                        style="background-color: {{ $ex->exchangeGroup?->color ?: '#4f46e5' }}">
+                                        {{ $ex->exchangeGroup?->short_name ?: $ex->exchangeGroup?->name }}: {{ number_format($ex->equivalents, 2) }} eq
+                                    </span>
+                                @endforeach
+                            </div>
+                        @endif
                         @if($opt2Count > 0)
                             <!-- Vista en 2 Opciones de Menú -->
                             <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-gray-100">
@@ -188,11 +250,21 @@
                                     <ul class="divide-y divide-gray-50">
                                         @forelse($foods1 as $food)
                                             <li class="py-2.5 flex justify-between items-center gap-3">
-                                                <div>
+                                                <div class="min-w-0">
                                                     <p class="font-semibold text-sm text-gray-900">{{ $food->name }}</p>
-                                                    <p class="text-xs text-gray-500">{{ is_numeric($food->serving_size) ? (float)$food->serving_size : $food->serving_size }} {{ $food->serving_unit }}</p>
+                                                    <p class="text-xs text-gray-500">
+                                                        {{ is_numeric($food->serving_size) ? (float)$food->serving_size : $food->serving_size }} {{ $food->serving_unit }}
+                                                        <span class="text-gray-400 ml-1">· P: {{ round($food->protein, 1) }}g · C: {{ round($food->carbs, 1) }}g · G: {{ round($food->fat, 1) }}g</span>
+                                                    </p>
                                                 </div>
-                                                <span class="text-xs font-semibold text-slate-600 bg-slate-50 px-2 py-0.5 rounded">{{ round($food->calories) }} kcal</span>
+                                                <div class="flex items-center gap-1.5 shrink-0">
+                                                    <span class="text-xs font-semibold text-slate-600 bg-slate-50 px-2 py-0.5 rounded">{{ round($food->calories) }} kcal</span>
+                                                    <button type="button" onclick="openFoodSwapModal({{ $food->id }})" title="Intercambiar alimento por un equivalente"
+                                                        class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition cursor-pointer">
+                                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
+                                                        Intercambiar
+                                                    </button>
+                                                </div>
                                             </li>
                                         @empty
                                             <li class="py-4 text-center text-xs text-gray-400 italic">Sin alimentos registrados</li>
@@ -209,11 +281,21 @@
                                     <ul class="divide-y divide-gray-50">
                                         @forelse($foods2 as $food)
                                             <li class="py-2.5 flex justify-between items-center gap-3">
-                                                <div>
+                                                <div class="min-w-0">
                                                     <p class="font-semibold text-sm text-gray-900">{{ $food->name }}</p>
-                                                    <p class="text-xs text-gray-500">{{ is_numeric($food->serving_size) ? (float)$food->serving_size : $food->serving_size }} {{ $food->serving_unit }}</p>
+                                                    <p class="text-xs text-gray-500">
+                                                        {{ is_numeric($food->serving_size) ? (float)$food->serving_size : $food->serving_size }} {{ $food->serving_unit }}
+                                                        <span class="text-gray-400 ml-1">· P: {{ round($food->protein, 1) }}g · C: {{ round($food->carbs, 1) }}g · G: {{ round($food->fat, 1) }}g</span>
+                                                    </p>
                                                 </div>
-                                                <span class="text-xs font-semibold text-slate-600 bg-slate-50 px-2 py-0.5 rounded">{{ round($food->calories) }} kcal</span>
+                                                <div class="flex items-center gap-1.5 shrink-0">
+                                                    <span class="text-xs font-semibold text-slate-600 bg-slate-50 px-2 py-0.5 rounded">{{ round($food->calories) }} kcal</span>
+                                                    <button type="button" onclick="openFoodSwapModal({{ $food->id }})" title="Intercambiar alimento por un equivalente"
+                                                        class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition cursor-pointer">
+                                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
+                                                        Intercambiar
+                                                    </button>
+                                                </div>
                                             </li>
                                         @empty
                                             <li class="py-4 text-center text-xs text-gray-400 italic">Sin alimentos registrados</li>
@@ -240,9 +322,19 @@
                                         <li class="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-gray-50/50">
                                             <div class="flex-1">
                                                 <p class="font-semibold text-gray-900">{{ $food->name }}</p>
-                                                <p class="text-sm text-gray-500 mt-0.5">{{ is_numeric($food->serving_size) ? (float)$food->serving_size : $food->serving_size }} {{ $food->serving_unit }}</p>
+                                                <p class="text-sm text-gray-500 mt-0.5">
+                                                    {{ is_numeric($food->serving_size) ? (float)$food->serving_size : $food->serving_size }} {{ $food->serving_unit }}
+                                                    <span class="text-xs text-gray-400 ml-1.5">· P: {{ round($food->protein, 1) }}g · C: {{ round($food->carbs, 1) }}g · G: {{ round($food->fat, 1) }}g</span>
+                                                </p>
                                             </div>
-                                            <span class="text-xs font-semibold text-slate-600 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">{{ round($food->calories) }} kcal</span>
+                                            <div class="flex items-center gap-2 shrink-0">
+                                                <span class="text-xs font-semibold text-slate-600 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">{{ round($food->calories) }} kcal</span>
+                                                <button type="button" onclick="openFoodSwapModal({{ $food->id }})" title="Intercambiar alimento por un equivalente"
+                                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition cursor-pointer">
+                                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
+                                                    Intercambiar alimento
+                                                </button>
+                                            </div>
                                         </li>
                                     @endforeach
                                 </ul>
@@ -268,4 +360,5 @@
 </div>
 
 @include('admin.nutrition-plans._duplicate_modal')
+@include('admin.nutrition-plans._food_swap_modal', ['swapMode' => 'persist'])
 @endsection

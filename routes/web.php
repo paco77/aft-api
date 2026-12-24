@@ -46,11 +46,32 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::resource('plans', \App\Http\Controllers\Admin\PlanController::class);
     Route::get('plans/{plan}/pdf', [\App\Http\Controllers\Admin\PlanController::class, 'exportPdf'])->name('plans.pdf');
 
-    // Rutas para Catálogo de Alimentos (Exclusivo Administrador) y Planes de Alimentación
+    // Rutas para Catálogo de Alimentos (Exclusivo Administrador), Grupos/Equivalentes SMAE y Planes de Alimentación
     Route::get('foods/search', [\App\Http\Controllers\Admin\NutritionPlanController::class, 'searchFoods'])->name('foods.search');
     Route::get('foods/sync-catalog', [\App\Http\Controllers\Admin\NutritionPlanController::class, 'syncCatalog'])->name('foods.sync');
+    Route::post('foods/import-excel', [\App\Http\Controllers\Admin\FoodController::class, 'importExcel'])->name('foods.import-excel');
+    Route::patch('foods/{food}/toggle-active', [\App\Http\Controllers\Admin\FoodController::class, 'toggleActive'])->name('foods.toggle-active');
     Route::resource('foods', \App\Http\Controllers\Admin\FoodController::class)->except(['show']);
+
+    Route::get('exchange-groups', [\App\Http\Controllers\Admin\FoodExchangeGroupController::class, 'index'])->name('exchange-groups.index');
+    Route::put('exchange-groups/{exchangeGroup}', [\App\Http\Controllers\Admin\FoodExchangeGroupController::class, 'update'])->name('exchange-groups.update');
+    Route::post('exchange-groups/{exchangeGroup}/subgroups', [\App\Http\Controllers\Admin\FoodExchangeGroupController::class, 'storeSubgroup'])->name('exchange-groups.subgroups.store');
+    Route::delete('exchange-subgroups/{subgroup}', [\App\Http\Controllers\Admin\FoodExchangeGroupController::class, 'destroySubgroup'])->name('exchange-subgroups.destroy');
+    Route::get('exchanges', [\App\Http\Controllers\Admin\FoodExchangeGroupController::class, 'exchangesIndex'])->name('exchanges.index');
+    Route::post('exchanges/{food}/definition', [\App\Http\Controllers\Admin\FoodExchangeGroupController::class, 'updateDefinition'])->name('exchanges.update-definition');
+    Route::post('nutrition-plans/smae/auto-distribute', [\App\Http\Controllers\Admin\NutritionPlanController::class, 'autoDistributeExchanges'])->name('nutrition-plans.smae.auto-distribute');
+    Route::post('nutrition-plans/smae/calculate', [\App\Http\Controllers\Admin\NutritionPlanController::class, 'calculateSmaePreview'])->name('nutrition-plans.smae.calculate');
     Route::post('nutrition-plans/{nutrition_plan}/duplicate', [\App\Http\Controllers\Admin\NutritionPlanController::class, 'duplicate'])->name('nutrition-plans.duplicate');
+    Route::get('nutrition-plans/{nutrition_plan}/substitutions', [\App\Http\Controllers\Admin\NutritionPlanSmaeController::class, 'substitutions'])->name('nutrition-plans.substitutions');
+    Route::post('nutrition-plans/{nutrition_plan}/substitutions/groups', [\App\Http\Controllers\Admin\NutritionPlanSmaeController::class, 'storeSubstitutionGroup'])->name('nutrition-plans.substitutions.groups.store');
+    Route::delete('nutrition-plans/{nutrition_plan}/substitutions/groups/{group}', [\App\Http\Controllers\Admin\NutritionPlanSmaeController::class, 'destroySubstitutionGroup'])->name('nutrition-plans.substitutions.groups.destroy');
+    Route::post('nutrition-plans/{nutrition_plan}/substitutions/groups/{group}/options', [\App\Http\Controllers\Admin\NutritionPlanSmaeController::class, 'storeSubstitutionOption'])->name('nutrition-plans.substitutions.options.store');
+    Route::delete('nutrition-plans/{nutrition_plan}/substitutions/options/{option}', [\App\Http\Controllers\Admin\NutritionPlanSmaeController::class, 'destroySubstitutionOption'])->name('nutrition-plans.substitutions.options.destroy');
+    Route::post('nutrition-plans/{nutrition_plan}/publish', [\App\Http\Controllers\Admin\NutritionPlanSmaeController::class, 'publish'])->name('nutrition-plans.publish');
+    Route::get('nutrition-plans/{nutrition_plan}/versions', [\App\Http\Controllers\Admin\NutritionPlanSmaeController::class, 'versions'])->name('nutrition-plans.versions');
+    Route::get('nutrition-plans/{nutrition_plan}/patient-preview', [\App\Http\Controllers\Admin\NutritionPlanSmaeController::class, 'patientPreview'])->name('nutrition-plans.patient-preview');
+    Route::get('nutrition-plans/{nutrition_plan}/meal-foods/{mealFood}/swap-suggestions', [\App\Http\Controllers\Admin\NutritionPlanSmaeController::class, 'swapSuggestions'])->name('nutrition-plans.meal-foods.swap-suggestions');
+    Route::post('nutrition-plans/{nutrition_plan}/meal-foods/{mealFood}/swap', [\App\Http\Controllers\Admin\NutritionPlanSmaeController::class, 'applyFoodSwap'])->name('nutrition-plans.meal-foods.swap');
     Route::resource('nutrition-plans', \App\Http\Controllers\Admin\NutritionPlanController::class);
     Route::get('nutrition-plans/{nutrition_plan}/pdf', [\App\Http\Controllers\Admin\NutritionPlanController::class, 'exportPdf'])->name('nutrition-plans.pdf');
 

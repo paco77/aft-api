@@ -3,14 +3,23 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\NutritionPlan;
-use App\Models\FoodCategory;
 use App\Models\Food;
+use App\Models\FoodCategory;
+use App\Models\FoodExchangeGroup;
+use App\Models\NutritionPlan;
+use App\Services\Nutrition\ExchangeDistributor;
+use App\Services\Nutrition\NutritionCalculator;
+use App\Services\Nutrition\NutritionPlanPublisher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 
 class NutritionPlanController extends Controller
 {
+    public function __construct(
+        protected NutritionCalculator $nutritionCalculator,
+        protected ExchangeDistributor $exchangeDistributor,
+        protected NutritionPlanPublisher $planPublisher
+    ) {}
     /**
      * Ensure food catalog is seeded and return unique categories + grouped foods catalog.
      */
@@ -186,28 +195,13 @@ class NutritionPlanController extends Controller
 
     public function syncCatalog()
     {
-        Schema::disableForeignKeyConstraints();
-        Schema::dropIfExists('foods');
-        Schema::dropIfExists('food_categories');
-        Schema::enableForeignKeyConstraints();
-
-        if (Schema::hasTable('migrations')) {
-            \Illuminate\Support\Facades\DB::table('migrations')
-                ->where('migration', 'like', '%create_food_categories_and_foods_tables%')
-                ->delete();
-        }
-
-        \Illuminate\Support\Facades\Artisan::call('migrate', [
-            '--path' => 'database/migrations/2026_10_29_233000_create_food_categories_and_foods_tables.php',
-            '--force' => true,
-        ]);
-
-        (new \Database\Seeders\FoodSeeder())->run();
+        (new \Database\Seeders\SmaeCatalogSeeder())->run();
 
         return response()->json([
             'status' => 'ok',
-            'message' => 'Catálogo de alimentos migrado y cargado correctamente.',
+            'message' => 'Catálogo SMAE sincronizado de forma incremental sin eliminar registros existentes.',
             'categories_count' => FoodCategory::count(),
+            'exchange_groups_count' => \App\Models\FoodExchangeGroup::count(),
             'foods_count' => Food::count(),
         ]);
     }
@@ -341,14 +335,140 @@ class NutritionPlanController extends Controller
         }
     }
 
+    /**
+     * Endpoint AJAX: genera propuesta editable de distribución automática de equivalentes SMAE.
+     */
+    public function autoDistributeExchanges(Request $request)
+    {
+        $validated = $request->validate([
+            'daily_equivalents' => 'required|array',
+            'meals' => 'required|array|min:1',
+            'meals.*.name' => 'required|string|max:120',
+            'meals.*.weight_pct' => 'nullable|numeric|min:0|max:100',
+            'meals.*.excluded_group_ids' => 'nullable|array',
+            'step' => 'nullable|numeric|in:0.25,0.5,1',
+        ]);
+
+        $daily = [];
+        foreach ($validated['daily_equivalents'] as $groupId => $val) {
+            if ((float) $val > 0) {
+                $daily[(int) $groupId] = (float) $val;
+            }
+        }
+
+        $result = $this->exchangeDistributor->distributeAutomatically(
+            $daily,
+            $validated['meals'],
+            ['step' => (float) ($validated['step'] ?? 0.5)]
+        );
+
+        return response()->json($result);
+    }
+
+    /**
+     * Endpoint AJAX: calcula nutrientes (kcal, P, C, G, fibra, equivalentes, diferencia y % cumplimiento) en Laravel.
+     */
+    public function calculateSmaePreview(Request $request)
+    {
+        $validated = $request->validate([
+            'modality' => 'required|string|in:grams,equivalents,combined',
+            'targets' => 'nullable|array',
+            'meals' => 'nullable|array',
+        ]);
+
+        $result = $this->nutritionCalculator->calculateFromPayload(
+            $validated['meals'] ?? [],
+            $validated['targets'] ?? [],
+            $validated['modality']
+        );
+
+        return response()->json($result);
+    }
+
+    /**
+     * Persiste equivalentes diarios y distribución por comida cuando la modalidad es equivalents o combined.
+     */
+    protected function syncPlanExchanges(NutritionPlan $plan, ?string $planExchangesJson, ?string $mealExchangesJson): void
+    {
+        $dailyRaw = $planExchangesJson ? (json_decode($planExchangesJson, true) ?: []) : [];
+        $mealExRaw = $mealExchangesJson ? (json_decode($mealExchangesJson, true) ?: []) : [];
+
+        $daily = [];
+        foreach ($dailyRaw as $groupId => $val) {
+            if ((float) $val > 0) {
+                $daily[(int) $groupId] = round((float) $val, 2);
+            }
+        }
+
+        if (empty($daily)) {
+            $plan->planExchanges()->delete();
+            foreach ($plan->meals as $meal) {
+                $meal->exchanges()->delete();
+            }
+            return;
+        }
+
+        $plan->load('meals');
+        $mealsCollection = $plan->meals->values();
+
+        // Si el plan es solo por equivalentes y no había comidas en meals_data, crearlas desde meal_exchanges_data
+        if ($mealsCollection->isEmpty() && is_array($mealExRaw) && count($mealExRaw) > 0) {
+            foreach ($mealExRaw as $idx => $mRow) {
+                $plan->meals()->create([
+                    'name' => !empty($mRow['name']) ? trim((string) $mRow['name']) : ('Comida ' . ($idx + 1)),
+                    'time' => !empty($mRow['time']) ? $mRow['time'] : null,
+                ]);
+            }
+            $plan->load('meals');
+            $mealsCollection = $plan->meals->values();
+        }
+
+        // Mapear distribución por índice de comida -> ID real en BD
+        $mealDistById = [];
+        foreach ($mealsCollection as $idx => $meal) {
+            $row = $mealExRaw[$idx] ?? null;
+            $groups = [];
+            if (is_array($row) && isset($row['exchanges']) && is_array($row['exchanges'])) {
+                foreach ($row['exchanges'] as $gId => $eqVal) {
+                    if ((float) $eqVal > 0) {
+                        $groups[(int) $gId] = round((float) $eqVal, 2);
+                    }
+                }
+            }
+            $mealDistById[$meal->id] = $groups;
+        }
+
+        if (!empty($mealDistById)) {
+            $this->exchangeDistributor->saveDistribution($plan, $daily, $mealDistById, 1);
+        } else {
+            $plan->planExchanges()->delete();
+            foreach ($daily as $gId => $eqVal) {
+                $plan->planExchanges()->create([
+                    'food_exchange_group_id' => $gId,
+                    'daily_equivalents' => $eqVal,
+                ]);
+            }
+        }
+    }
+
     public function show(NutritionPlan $nutritionPlan)
     {
         if (!$this->canCoachAccessPlan($nutritionPlan)) {
             abort(403, 'No tienes permiso para ver este plan nutricional.');
         }
 
-        $nutritionPlan->load(['client', 'coach', 'meals.foods']);
-        
+        $nutritionPlan->load([
+            'client',
+            'coach',
+            'meals.foods.food',
+            'meals.exchanges.exchangeGroup',
+            'planExchanges.exchangeGroup',
+            'versions.publisher',
+            'substitutionGroups.options.food',
+        ]);
+
+        $smaeCalculation = $this->nutritionCalculator->calculatePlan($nutritionPlan, 1);
+
         $clientQuery = \App\Models\User::where('role', 'client');
         if (auth()->user()->role === 'coach') {
             $clientQuery->where(function($q) {
@@ -357,8 +477,8 @@ class NutritionPlanController extends Controller
             });
         }
         $clients = $clientQuery->orderBy('name')->get();
-        
-        return view('admin.nutrition-plans.show', compact('nutritionPlan', 'clients'));
+
+        return view('admin.nutrition-plans.show', compact('nutritionPlan', 'clients', 'smaeCalculation'));
     }
 
     public function create(Request $request)
@@ -374,11 +494,12 @@ class NutritionPlanController extends Controller
         if (in_array(auth()->user()->role, ['coach', 'independiente']) && !$clients->contains('id', auth()->id())) {
             $clients->prepend(auth()->user());
         }
-        
+
         $selectedClientId = $request->query('client_id');
         [$foodCategories, $catalogFoods] = $this->getFoodCatalogData();
+        $exchangeGroups = FoodExchangeGroup::active()->orderBy('sort_order')->get();
 
-        return view('admin.nutrition-plans.create', compact('clients', 'selectedClientId', 'foodCategories', 'catalogFoods'));
+        return view('admin.nutrition-plans.create', compact('clients', 'selectedClientId', 'foodCategories', 'catalogFoods', 'exchangeGroups'));
     }
 
     public function store(Request $request)
@@ -388,7 +509,10 @@ class NutritionPlanController extends Controller
             'name' => 'nullable|string|max:255',
             'description' => 'nullable|string',
             'objective' => 'nullable|string',
+            'modality' => 'nullable|string|in:grams,equivalents,combined',
+            'status' => 'nullable|string|in:draft,published',
             'target_calories' => 'nullable|numeric',
+            'target_fiber' => 'nullable|numeric|min:0',
             'total_protein' => 'nullable|numeric',
             'total_carbs' => 'nullable|numeric',
             'total_fat' => 'nullable|numeric',
@@ -412,6 +536,9 @@ class NutritionPlanController extends Controller
             }
         }
 
+        $modality = $data['modality'] ?? NutritionPlan::MODALITY_GRAMS;
+        $requestedStatus = $data['status'] ?? NutritionPlan::STATUS_PUBLISHED;
+
         $meals = $request->filled('meals_data') ? (json_decode($request->input('meals_data'), true) ?: []) : [];
         $mealsCalories = 0;
         $mealsProtein = 0;
@@ -433,33 +560,71 @@ class NutritionPlanController extends Controller
         $totalCarbs = round((float) ($data['total_carbs'] ?? 0) ?: $mealsCarbs, 2);
         $totalFat = round((float) ($data['total_fat'] ?? 0) ?: $mealsFat, 2);
 
-        $plan = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $meals, $targetCalories, $totalProtein, $totalCarbs, $totalFat) {
-            $createdPlan = NutritionPlan::create([
-                'coach_id' => auth()->id(),
-                'client_id' => $data['client_id'],
-                'name' => !empty($data['name']) ? trim($data['name']) : 'Plan de Alimentación',
-                'description' => $data['description'] ?? null,
-                'objective' => !empty($data['objective']) ? $data['objective'] : 'mantenimiento',
-                'target_calories' => $targetCalories,
-                'total_calories' => $targetCalories,
-                'total_protein' => $totalProtein,
-                'total_carbs' => $totalCarbs,
-                'total_fat' => $totalFat,
-                'gender' => $data['gender'] ?? null,
-                'weight' => $data['weight'] ?? null,
-                'height' => $data['height'] ?? null,
-                'age' => $data['age'] ?? null,
-                'activity_level' => $data['activity_level'] ?? null,
-                'formula' => $data['formula'] ?? null,
-                'caloric_adjustment' => $data['caloric_adjustment'] ?? null,
-            ]);
+        try {
+            $plan = \Illuminate\Support\Facades\DB::transaction(function () use (
+                $request,
+                $data,
+                $meals,
+                $modality,
+                $requestedStatus,
+                $targetCalories,
+                $totalProtein,
+                $totalCarbs,
+                $totalFat
+            ) {
+                $createdPlan = NutritionPlan::create([
+                    'coach_id' => auth()->id(),
+                    'client_id' => $data['client_id'],
+                    'name' => !empty($data['name']) ? trim($data['name']) : 'Plan de Alimentación',
+                    'description' => $data['description'] ?? null,
+                    'objective' => !empty($data['objective']) ? $data['objective'] : 'mantenimiento',
+                    'modality' => $modality,
+                    'status' => $requestedStatus,
+                    'target_calories' => $targetCalories,
+                    'total_calories' => $targetCalories,
+                    'total_protein' => $totalProtein,
+                    'total_carbs' => $totalCarbs,
+                    'total_fat' => $totalFat,
+                    'target_fiber' => isset($data['target_fiber']) && $data['target_fiber'] !== '' ? round((float) $data['target_fiber'], 2) : null,
+                    'gender' => $data['gender'] ?? null,
+                    'weight' => $data['weight'] ?? null,
+                    'height' => $data['height'] ?? null,
+                    'age' => $data['age'] ?? null,
+                    'activity_level' => $data['activity_level'] ?? null,
+                    'formula' => $data['formula'] ?? null,
+                    'caloric_adjustment' => $data['caloric_adjustment'] ?? null,
+                ]);
 
-            if (is_array($meals) && count($meals) > 0) {
-                $this->saveMealsToPlan($createdPlan, $meals);
-            }
+                if (is_array($meals) && count($meals) > 0) {
+                    $this->saveMealsToPlan($createdPlan, $meals);
+                }
 
-            return $createdPlan;
-        });
+                if ($modality !== NutritionPlan::MODALITY_GRAMS) {
+                    $this->syncPlanExchanges(
+                        $createdPlan,
+                        $request->input('plan_exchanges_data'),
+                        $request->input('meal_exchanges_data')
+                    );
+
+                    $calc = $this->nutritionCalculator->calculatePlan($createdPlan->fresh());
+                    $createdPlan->update([
+                        'total_calories' => $calc['totals']['calories'] ?: $createdPlan->total_calories,
+                        'total_protein' => $calc['totals']['protein'] ?: $createdPlan->total_protein,
+                        'total_carbs' => $calc['totals']['carbs'] ?: $createdPlan->total_carbs,
+                        'total_fat' => $calc['totals']['fat'] ?: $createdPlan->total_fat,
+                        'total_fiber' => $calc['totals']['fiber'],
+                    ]);
+                }
+
+                if ($requestedStatus === NutritionPlan::STATUS_PUBLISHED) {
+                    $this->planPublisher->publish($createdPlan->fresh(), auth()->user(), 'Creación inicial del plan');
+                }
+
+                return $createdPlan;
+            });
+        } catch (\InvalidArgumentException $e) {
+            return back()->withErrors(['plan_exchanges_data' => $e->getMessage()])->withInput();
+        }
 
         $redirect = redirect()->route('admin.users.nutrition-plans', $plan->client_id)->with('success', 'Plan de alimentación creado correctamente.');
 
@@ -481,8 +646,8 @@ class NutritionPlanController extends Controller
             abort(403, 'No tienes permiso para editar este plan nutricional.');
         }
 
-        $nutritionPlan->load(['client', 'coach', 'meals.foods']);
-        
+        $nutritionPlan->load(['client', 'coach', 'meals.foods', 'meals.exchanges.exchangeGroup', 'planExchanges.exchangeGroup']);
+
         $query = \App\Models\User::where('role', 'client');
         if (auth()->user()->role === 'coach') {
             $query->where(function($q) use ($nutritionPlan) {
@@ -496,8 +661,9 @@ class NutritionPlanController extends Controller
             $clients->prepend(auth()->user());
         }
         [$foodCategories, $catalogFoods] = $this->getFoodCatalogData();
+        $exchangeGroups = FoodExchangeGroup::active()->orderBy('sort_order')->get();
 
-        return view('admin.nutrition-plans.edit', compact('nutritionPlan', 'clients', 'foodCategories', 'catalogFoods'));
+        return view('admin.nutrition-plans.edit', compact('nutritionPlan', 'clients', 'foodCategories', 'catalogFoods', 'exchangeGroups'));
     }
 
     public function update(Request $request, NutritionPlan $nutritionPlan)
@@ -507,7 +673,10 @@ class NutritionPlanController extends Controller
             'name' => 'nullable|string|max:255',
             'description' => 'nullable|string',
             'objective' => 'nullable|string',
+            'modality' => 'nullable|string|in:grams,equivalents,combined',
+            'status' => 'nullable|string|in:draft,published',
             'target_calories' => 'nullable|numeric',
+            'target_fiber' => 'nullable|numeric|min:0',
             'total_protein' => 'nullable|numeric',
             'total_carbs' => 'nullable|numeric',
             'total_fat' => 'nullable|numeric',
@@ -519,6 +688,7 @@ class NutritionPlanController extends Controller
             'formula' => 'nullable|string',
             'caloric_adjustment' => 'nullable|numeric',
             'save_as_new' => 'nullable|boolean',
+            'change_notes' => 'nullable|string|max:500',
         ]);
 
         if (auth()->user()->role === 'coach') {
@@ -534,6 +704,9 @@ class NutritionPlanController extends Controller
                 $client->save();
             }
         }
+
+        $modality = $data['modality'] ?? ($nutritionPlan->modality ?: NutritionPlan::MODALITY_GRAMS);
+        $requestedStatus = $data['status'] ?? ($nutritionPlan->status ?: NutritionPlan::STATUS_PUBLISHED);
 
         $meals = $request->filled('meals_data') ? (json_decode($request->input('meals_data'), true) ?: []) : null;
         $mealsCalories = 0;
@@ -573,67 +746,114 @@ class NutritionPlanController extends Controller
 
         $saveAsNew = $request->boolean('save_as_new');
 
-        $targetPlan = \Illuminate\Support\Facades\DB::transaction(function () use (
-            $nutritionPlan,
-            $data,
-            $meals,
-            $saveAsNew,
-            $targetCalories,
-            $totalProtein,
-            $totalCarbs,
-            $totalFat
-        ) {
-            if ($saveAsNew) {
-                $plan = NutritionPlan::create([
-                    'coach_id' => auth()->id(),
-                    'client_id' => $data['client_id'],
-                    'name' => !empty($data['name']) ? trim($data['name']) : ($nutritionPlan->name ? $nutritionPlan->name . ' (Copia)' : 'Plan de Alimentación'),
-                    'description' => $data['description'] ?? $nutritionPlan->description,
-                    'objective' => !empty($data['objective']) ? $data['objective'] : ($nutritionPlan->objective ?: 'mantenimiento'),
-                    'target_calories' => $targetCalories,
-                    'total_calories' => $targetCalories,
-                    'total_protein' => $totalProtein,
-                    'total_carbs' => $totalCarbs,
-                    'total_fat' => $totalFat,
-                    'gender' => $data['gender'] ?? $nutritionPlan->gender,
-                    'weight' => $data['weight'] ?? $nutritionPlan->weight,
-                    'height' => $data['height'] ?? $nutritionPlan->height,
-                    'age' => $data['age'] ?? $nutritionPlan->age,
-                    'activity_level' => $data['activity_level'] ?? $nutritionPlan->activity_level,
-                    'formula' => $data['formula'] ?? $nutritionPlan->formula,
-                    'caloric_adjustment' => $data['caloric_adjustment'] ?? $nutritionPlan->caloric_adjustment,
-                ]);
-            } else {
-                $nutritionPlan->update([
-                    'client_id' => $data['client_id'],
-                    'name' => !empty($data['name']) ? trim($data['name']) : ($nutritionPlan->name ?: 'Plan de Alimentación'),
-                    'description' => $data['description'] ?? null,
-                    'objective' => !empty($data['objective']) ? $data['objective'] : ($nutritionPlan->objective ?: 'mantenimiento'),
-                    'target_calories' => $targetCalories,
-                    'total_calories' => $targetCalories,
-                    'total_protein' => $totalProtein,
-                    'total_carbs' => $totalCarbs,
-                    'total_fat' => $totalFat,
-                    'gender' => $data['gender'] ?? null,
-                    'weight' => $data['weight'] ?? null,
-                    'height' => $data['height'] ?? null,
-                    'age' => $data['age'] ?? null,
-                    'activity_level' => $data['activity_level'] ?? null,
-                    'formula' => $data['formula'] ?? null,
-                    'caloric_adjustment' => $data['caloric_adjustment'] ?? null,
-                ]);
-                $plan = $nutritionPlan;
-            }
+        try {
+            $targetPlan = \Illuminate\Support\Facades\DB::transaction(function () use (
+                $request,
+                $nutritionPlan,
+                $data,
+                $meals,
+                $modality,
+                $requestedStatus,
+                $saveAsNew,
+                $targetCalories,
+                $totalProtein,
+                $totalCarbs,
+                $totalFat
+            ) {
+                $wasPublished = $nutritionPlan->status === NutritionPlan::STATUS_PUBLISHED;
 
-            if (is_array($meals)) {
-                if (!$saveAsNew) {
-                    $plan->meals()->delete();
+                // Si ya estaba publicado sin snapshot previo, resguardar v1 antes de modificar
+                if (!$saveAsNew && $wasPublished && !$nutritionPlan->versions()->exists()) {
+                    $this->planPublisher->publish($nutritionPlan->fresh(), auth()->user(), 'Respaldo automático antes de edición');
                 }
-                $this->saveMealsToPlan($plan, $meals);
-            }
 
-            return $plan;
-        });
+                if ($saveAsNew) {
+                    $plan = NutritionPlan::create([
+                        'coach_id' => auth()->id(),
+                        'client_id' => $data['client_id'],
+                        'name' => !empty($data['name']) ? trim($data['name']) : ($nutritionPlan->name ? $nutritionPlan->name . ' (Copia)' : 'Plan de Alimentación'),
+                        'description' => $data['description'] ?? $nutritionPlan->description,
+                        'objective' => !empty($data['objective']) ? $data['objective'] : ($nutritionPlan->objective ?: 'mantenimiento'),
+                        'modality' => $modality,
+                        'status' => $requestedStatus,
+                        'target_calories' => $targetCalories,
+                        'total_calories' => $targetCalories,
+                        'total_protein' => $totalProtein,
+                        'total_carbs' => $totalCarbs,
+                        'total_fat' => $totalFat,
+                        'target_fiber' => isset($data['target_fiber']) && $data['target_fiber'] !== '' ? round((float) $data['target_fiber'], 2) : $nutritionPlan->target_fiber,
+                        'gender' => $data['gender'] ?? $nutritionPlan->gender,
+                        'weight' => $data['weight'] ?? $nutritionPlan->weight,
+                        'height' => $data['height'] ?? $nutritionPlan->height,
+                        'age' => $data['age'] ?? $nutritionPlan->age,
+                        'activity_level' => $data['activity_level'] ?? $nutritionPlan->activity_level,
+                        'formula' => $data['formula'] ?? $nutritionPlan->formula,
+                        'caloric_adjustment' => $data['caloric_adjustment'] ?? $nutritionPlan->caloric_adjustment,
+                    ]);
+                } else {
+                    $nutritionPlan->update([
+                        'client_id' => $data['client_id'],
+                        'name' => !empty($data['name']) ? trim($data['name']) : ($nutritionPlan->name ?: 'Plan de Alimentación'),
+                        'description' => $data['description'] ?? null,
+                        'objective' => !empty($data['objective']) ? $data['objective'] : ($nutritionPlan->objective ?: 'mantenimiento'),
+                        'modality' => $modality,
+                        'status' => $requestedStatus,
+                        'target_calories' => $targetCalories,
+                        'total_calories' => $targetCalories,
+                        'total_protein' => $totalProtein,
+                        'total_carbs' => $totalCarbs,
+                        'total_fat' => $totalFat,
+                        'target_fiber' => isset($data['target_fiber']) && $data['target_fiber'] !== '' ? round((float) $data['target_fiber'], 2) : null,
+                        'gender' => $data['gender'] ?? null,
+                        'weight' => $data['weight'] ?? null,
+                        'height' => $data['height'] ?? null,
+                        'age' => $data['age'] ?? null,
+                        'activity_level' => $data['activity_level'] ?? null,
+                        'formula' => $data['formula'] ?? null,
+                        'caloric_adjustment' => $data['caloric_adjustment'] ?? null,
+                    ]);
+                    $plan = $nutritionPlan;
+                }
+
+                if (is_array($meals)) {
+                    if (!$saveAsNew) {
+                        $plan->meals()->delete();
+                    }
+                    $this->saveMealsToPlan($plan, $meals);
+                }
+
+                if ($modality !== NutritionPlan::MODALITY_GRAMS) {
+                    $this->syncPlanExchanges(
+                        $plan,
+                        $request->input('plan_exchanges_data'),
+                        $request->input('meal_exchanges_data')
+                    );
+
+                    $calc = $this->nutritionCalculator->calculatePlan($plan->fresh());
+                    $plan->update([
+                        'total_calories' => $calc['totals']['calories'] ?: $plan->total_calories,
+                        'total_protein' => $calc['totals']['protein'] ?: $plan->total_protein,
+                        'total_carbs' => $calc['totals']['carbs'] ?: $plan->total_carbs,
+                        'total_fat' => $calc['totals']['fat'] ?: $plan->total_fat,
+                        'total_fiber' => $calc['totals']['fiber'],
+                    ]);
+                } elseif (!$saveAsNew) {
+                    $plan->planExchanges()->delete();
+                }
+
+                if ($requestedStatus === NutritionPlan::STATUS_PUBLISHED) {
+                    $this->planPublisher->publish(
+                        $plan->fresh(),
+                        auth()->user(),
+                        $data['change_notes'] ?? ($saveAsNew ? 'Nuevo plan publicado' : 'Actualización del plan')
+                    );
+                }
+
+                return $plan;
+            });
+        } catch (\InvalidArgumentException $e) {
+            return back()->withErrors(['plan_exchanges_data' => $e->getMessage()])->withInput();
+        }
 
         $successMsg = $saveAsNew
             ? 'Plan guardado como nuevo plan exitosamente para ' . ($targetPlan->client->name ?? 'el cliente') . '.'

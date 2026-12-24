@@ -22,6 +22,28 @@ class NutritionPlanMeal extends Model
         return $this->hasMany(MealFood::class);
     }
 
+    public function exchanges()
+    {
+        return $this->hasMany(NutritionMealExchange::class, 'nutrition_plan_meal_id');
+    }
+
+    public function exchangesOption1()
+    {
+        return $this->exchanges()->where(function ($q) {
+            $q->where('option', 1)->orWhereNull('option');
+        });
+    }
+
+    public function exchangesOption2()
+    {
+        return $this->exchanges()->where('option', 2);
+    }
+
+    public function substitutionGroups()
+    {
+        return $this->hasMany(NutritionSubstitutionGroup::class, 'nutrition_plan_meal_id');
+    }
+
     public function foodsOption1()
     {
         return $this->foods()->where(function ($q) {

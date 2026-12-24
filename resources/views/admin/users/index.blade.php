@@ -52,7 +52,11 @@
                         </div>
                     </td>
                     <td class="px-6 py-4 whitespace-nowrap">
-                        @if(auth()->user()->isSuperAdmin())
+                        @php
+                            $canToggleStatus = auth()->user()->isSuperAdmin()
+                                || (auth()->user()->role === 'coach' && $user->role === 'client' && (int) $user->coach_id === (int) auth()->id());
+                        @endphp
+                        @if($canToggleStatus)
                             @if($user->id === auth()->id())
                                 <span class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800" title="Tu cuenta (siempre activa)">
                                     <span class="w-1.5 h-1.5 rounded-full bg-green-500"></span>
@@ -111,7 +115,7 @@
                                 Alimentación
                             </a>
                         @endif
-                        @if(auth()->user()->isSuperAdmin() && $user->id !== auth()->id())
+                        @if($canToggleStatus && $user->id !== auth()->id())
                             <form action="{{ route('admin.users.toggle-status', $user) }}" method="POST" class="inline toggle-status-form mr-3">
                                 @csrf
                                 @method('PATCH')

@@ -426,6 +426,8 @@
                 </div>
             </div>
 
+            @include('admin.nutrition-plans._smae_builder')
+
             <!-- STEP 4: Meal Planner (Tiempos de Comida) -->
             <div
                 class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-6 sm:p-8 transition-all hover:shadow-md">

@@ -9,7 +9,9 @@ use Illuminate\Support\Str;
 
 use App\Models\Food;
 use App\Models\FoodCategory;
+use App\Models\MealFood;
 use App\Models\NutritionPlan;
+use App\Services\Nutrition\FoodSwapService;
 
 class NutritionPlanController extends Controller
 {
@@ -647,5 +649,79 @@ class NutritionPlanController extends Controller
         $planData['meals'] = $meals;
 
         return $planData;
+    }
+
+    /**
+     * GET /api/nutrition-plans/{nutritionPlan}/meal-foods/{mealFood}/swap-suggestions
+     * Sugiere alimentos equivalentes ajustando automáticamente los gramos para igualar el macronutriente principal.
+     * Disponible para el cliente dueño del plan, su coach o administradores.
+     */
+    public function swapSuggestions(Request $request, NutritionPlan $nutritionPlan, MealFood $mealFood, FoodSwapService $swapService)
+    {
+        $user = $request->user();
+        $isAllowed = in_array($user->role, ['admin', 'super_admin'], true)
+            || (int) $nutritionPlan->client_id === (int) $user->id
+            || (int) $nutritionPlan->coach_id === (int) $user->id;
+
+        if (!$isAllowed) {
+            return response()->json(['message' => 'No tienes permiso para consultar intercambios de este plan.'], 403);
+        }
+
+        if (!$mealFood->meal || (int) $mealFood->meal->nutrition_plan_id !== (int) $nutritionPlan->id) {
+            return response()->json(['message' => 'El alimento no pertenece a este plan de alimentación.'], 404);
+        }
+
+        $matchBy = (string) $request->query('match_by', 'auto');
+        $search = $request->query('q');
+
+        return response()->json(
+            $swapService->getSuggestions($nutritionPlan, $mealFood, $matchBy, $search)
+        );
+    }
+
+    /**
+     * POST /api/nutrition-plans/{nutritionPlan}/meal-foods/{mealFood}/swap
+     * Aplica el intercambio de un alimento en la comida del plan (cliente dueño, coach o admin).
+     */
+    public function applyFoodSwap(Request $request, NutritionPlan $nutritionPlan, MealFood $mealFood, FoodSwapService $swapService)
+    {
+        $user = $request->user();
+        $isAllowed = in_array($user->role, ['admin', 'super_admin'], true)
+            || (int) $nutritionPlan->client_id === (int) $user->id
+            || (int) $nutritionPlan->coach_id === (int) $user->id;
+
+        if (!$isAllowed) {
+            return response()->json(['message' => 'No tienes permiso para intercambiar alimentos en este plan.'], 403);
+        }
+
+        if (!$mealFood->meal || (int) $mealFood->meal->nutrition_plan_id !== (int) $nutritionPlan->id) {
+            return response()->json(['message' => 'El alimento no pertenece a este plan de alimentación.'], 404);
+        }
+
+        $validated = $request->validate([
+            'replacement_food_id' => 'required|integer|exists:foods,id',
+            'match_by' => 'nullable|in:auto,carbs,protein,fat,calories',
+            'custom_grams' => 'nullable|numeric|min:1|max:2000',
+        ]);
+
+        $replacement = Food::findOrFail($validated['replacement_food_id']);
+
+        try {
+            $result = $swapService->applySwap(
+                $nutritionPlan,
+                $mealFood,
+                $replacement,
+                $validated['match_by'] ?? 'auto',
+                isset($validated['custom_grams']) ? (float) $validated['custom_grams'] : null
+            );
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'message' => "Intercambio aplicado: {$result['previous_name']} → {$result['meal_food']->name} ({$result['meal_food']->serving_size} g).",
+            'meal_food' => $result['meal_food'],
+            'plan_totals' => $result['plan_totals'],
+        ]);
     }
 }

@@ -8,6 +8,14 @@ use App\Models\NutritionPlanMeal; // Assuming NutritionPlanMeal model is in App\
 
 class NutritionPlan extends Model
 {
+    public const MODALITY_GRAMS = 'grams';
+    public const MODALITY_EQUIVALENTS = 'equivalents';
+    public const MODALITY_COMBINED = 'combined';
+
+    public const STATUS_DRAFT = 'draft';
+    public const STATUS_PUBLISHED = 'published';
+    public const STATUS_ARCHIVED = 'archived';
+
     protected $fillable = [
         'coach_id',
         'client_id',
@@ -17,6 +25,8 @@ class NutritionPlan extends Model
         'total_protein',
         'total_carbs',
         'total_fat',
+        'target_fiber',
+        'total_fiber',
         'tdee',
         'target_calories',
         'gender',
@@ -26,7 +36,22 @@ class NutritionPlan extends Model
         'activity_level',
         'formula',
         'objective',
-        'caloric_adjustment'
+        'modality',
+        'status',
+        'current_version',
+        'published_at',
+        'caloric_adjustment',
+    ];
+
+    protected $casts = [
+        'total_calories' => 'float',
+        'total_protein' => 'float',
+        'total_carbs' => 'float',
+        'total_fat' => 'float',
+        'target_fiber' => 'float',
+        'total_fiber' => 'float',
+        'current_version' => 'integer',
+        'published_at' => 'datetime',
     ];
 
     public function coach()
@@ -42,6 +67,26 @@ class NutritionPlan extends Model
     public function meals()
     {
         return $this->hasMany(NutritionPlanMeal::class);
+    }
+
+    public function planExchanges()
+    {
+        return $this->hasMany(NutritionPlanExchange::class);
+    }
+
+    public function substitutionGroups()
+    {
+        return $this->hasMany(NutritionSubstitutionGroup::class);
+    }
+
+    public function patientSubstitutions()
+    {
+        return $this->hasMany(NutritionPatientSubstitution::class);
+    }
+
+    public function versions()
+    {
+        return $this->hasMany(NutritionPlanVersion::class)->orderByDesc('version_number');
     }
 
     protected static function booted()

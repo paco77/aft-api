@@ -138,6 +138,16 @@
         .bg-emerald-50 { background-color: #ecfdf5 !important; }
         .text-emerald-700 { color: #047857 !important; }
         .border-emerald-300 { border-color: #6ee7b7 !important; }
+
+        /* Evitar que SweetAlert2 altere h-screen y reinicie el scroll al inicio (mayor especificidad que el CSS inyectado por SweetAlert2) */
+        html.swal2-shown,
+        html body.swal2-shown,
+        html body.swal2-height-auto,
+        html.swal2-height-auto {
+            height: 100vh !important;
+            max-height: 100vh !important;
+            overflow: hidden !important;
+        }
     </style>
 </head>
 
@@ -234,6 +244,24 @@
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
                         </svg>
                         <span>Catálogo de Alimentos</span>
+                    </a>
+                    @endif
+
+                    @if(in_array(auth()->user()->role, ['admin', 'super_admin', 'coach', 'independiente']))
+                    <a href="{{ route('admin.exchange-groups.index') }}"
+                        class="flex items-center gap-3 py-2.5 px-3 rounded-lg text-sm font-medium transition duration-150 {{ request()->routeIs('admin.exchange-groups.*') ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
+                        <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+                        </svg>
+                        <span>Grupos Alimenticios</span>
+                    </a>
+
+                    <a href="{{ route('admin.exchanges.index') }}"
+                        class="flex items-center gap-3 py-2.5 px-3 rounded-lg text-sm font-medium transition duration-150 {{ request()->routeIs('admin.exchanges.*') ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
+                        <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                        </svg>
+                        <span>Equivalentes</span>
                     </a>
                     @endif
 
@@ -362,8 +390,8 @@
             </header>
 
             <!-- Page Content Body -->
-            <main class="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8">
-                <div class="max-w-7xl mx-auto space-y-6">
+            <main id="admin-main-scroll" class="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8">
+                <div class="w-full max-w-[1600px] mx-auto space-y-6">
                     @if (session('success'))
                         <div class="bg-green-50 border-l-4 border-green-500 p-4 rounded-r-lg shadow-xs flex items-center justify-between">
                             <div class="flex items-center gap-3">
@@ -497,6 +525,108 @@
                     closeSidebar();
                 }
             });
+
+            // Preservar posición de scroll tras enviar formularios o recargar la misma vista
+            const mainScroll = document.getElementById('admin-main-scroll');
+            const currentRouteKey = window.location.pathname + window.location.search;
+            const SCROLL_STORAGE_KEY = 'aft_preserve_scroll';
+
+            function saveScrollPosition() {
+                try {
+                    sessionStorage.setItem(SCROLL_STORAGE_KEY, JSON.stringify({
+                        key: currentRouteKey,
+                        mainTop: mainScroll ? mainScroll.scrollTop : 0,
+                        winY: window.scrollY || 0,
+                        ts: Date.now()
+                    }));
+                } catch (e) {}
+            }
+
+            document.addEventListener('submit', function() {
+                saveScrollPosition();
+            }, true);
+
+            // Evitar que SweetAlert2 reinicie el scroll al abrir o cerrar alertas
+            if (mainScroll) {
+                let lastKnownScrollTop = mainScroll.scrollTop || 0;
+                let lockedScrollTop = null;
+
+                mainScroll.addEventListener('scroll', () => {
+                    if (!document.body.classList.contains('swal2-shown')) {
+                        lastKnownScrollTop = mainScroll.scrollTop;
+                    }
+                }, { passive: true });
+
+                const restoreMainScroll = (pos) => {
+                    if (typeof pos !== 'number') return;
+                    mainScroll.scrollTop = pos;
+                    requestAnimationFrame(() => { mainScroll.scrollTop = pos; });
+                    setTimeout(() => { mainScroll.scrollTop = pos; }, 60);
+                };
+
+                // Parchear Swal.fire globalmente para forzar heightAuto: false y returnFocus: false
+                const patchSwal = () => {
+                    if (typeof window.Swal === 'undefined' || window.Swal.__aftScrollPatched) return;
+                    const originalFire = window.Swal.fire.bind(window.Swal);
+                    window.Swal.fire = function(...args) {
+                        const savedTop = lastKnownScrollTop;
+                        if (args.length === 1 && args[0] && typeof args[0] === 'object') {
+                            args[0] = Object.assign({ heightAuto: false, returnFocus: false }, args[0]);
+                        } else if (args.length >= 1 && typeof args[0] === 'string') {
+                            const [title, html, icon] = args;
+                            args = [{ title, html, icon, heightAuto: false, returnFocus: false }];
+                        }
+                        const result = originalFire(...args);
+                        restoreMainScroll(savedTop);
+                        if (result && typeof result.finally === 'function') {
+                            result.finally(() => restoreMainScroll(savedTop));
+                        }
+                        return result;
+                    };
+                    window.Swal.__aftScrollPatched = true;
+                };
+
+                patchSwal();
+                window.addEventListener('load', patchSwal);
+
+                const swalObserver = new MutationObserver(() => {
+                    const isSwalOpen = document.body.classList.contains('swal2-shown');
+                    if (isSwalOpen) {
+                        if (lockedScrollTop === null) {
+                            lockedScrollTop = lastKnownScrollTop;
+                        }
+                        restoreMainScroll(lockedScrollTop);
+                    } else if (lockedScrollTop !== null) {
+                        const targetTop = lockedScrollTop;
+                        lockedScrollTop = null;
+                        restoreMainScroll(targetTop);
+                    }
+                });
+                swalObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+            }
+
+            try {
+                const rawSaved = sessionStorage.getItem(SCROLL_STORAGE_KEY);
+                if (rawSaved) {
+                    const saved = JSON.parse(rawSaved);
+                    const isRecent = saved && (Date.now() - (saved.ts || 0)) < 15000;
+                    if (isRecent && saved.key === currentRouteKey) {
+                        const applyScroll = () => {
+                            if (mainScroll && typeof saved.mainTop === 'number') {
+                                mainScroll.scrollTop = saved.mainTop;
+                            }
+                            if (typeof saved.winY === 'number' && saved.winY > 0) {
+                                window.scrollTo(0, saved.winY);
+                            }
+                        };
+                        applyScroll();
+                        requestAnimationFrame(applyScroll);
+                        setTimeout(applyScroll, 120);
+                        setTimeout(applyScroll, 350);
+                    }
+                    sessionStorage.removeItem(SCROLL_STORAGE_KEY);
+                }
+            } catch (e) {}
         });
 
         // Global Toast Notification Helper

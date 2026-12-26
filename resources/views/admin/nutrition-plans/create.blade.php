@@ -498,290 +498,7 @@
         </form>
     </div>
 
-    <!-- Modal para añadir alimento desde Base de Datos / Manual / FatSecret -->
-    <div id="modal_add_food"
-        class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs hidden z-[60] items-center justify-center p-4">
-        <div
-            class="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden border border-slate-100 animate-in fade-in zoom-in-95 duration-200">
-            <!-- Modal Header -->
-            <div
-                class="px-6 py-4.5 border-b border-slate-100 flex justify-between items-center bg-gradient-to-r from-slate-50 to-white">
-                <div class="flex items-center gap-2.5">
-                    <span class="p-2 rounded-xl bg-blue-50 text-blue-600">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                        </svg>
-                    </span>
-                    <div>
-                        <div class="flex items-center gap-2">
-                            <h4 class="font-bold text-slate-900 text-base" id="modal_food_title">Añadir Alimento al Tiempo de Comida</h4>
-                            <span id="modal_option_badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-700 border border-indigo-200">Opción 1</span>
-                        </div>
-                        <p class="text-xs text-slate-500">Consulta el catálogo nutricional por categoría o nombre y calcula
-                            sus macros automáticamente</p>
-                    </div>
-                </div>
-                <button type="button" id="btn_close_modal"
-                    class="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12">
-                        </path>
-                    </svg>
-                </button>
-            </div>
-
-            <div class="p-6 space-y-5 max-h-[82vh] overflow-y-auto">
-                <input type="hidden" id="modal_meal_index">
-                <input type="hidden" id="modal_food_index">
-                <input type="hidden" id="modal_option_index" value="1">
-                <input type="hidden" id="modal_fatsecret_id">
-
-                <!-- BUSCADOR CATÁLOGO BASE DE DATOS NUTRICIONAL -->
-                <div
-                    class="bg-gradient-to-br from-emerald-50/70 via-teal-50/40 to-slate-50 p-4 sm:p-5 rounded-2xl border border-emerald-200/80 space-y-3">
-                    <div class="flex items-center justify-between flex-wrap gap-2">
-                        <label
-                            class="text-xs font-bold text-emerald-950 uppercase tracking-wider flex items-center gap-1.5">
-                            <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                    d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4">
-                                </path>
-                            </svg>
-                            Catálogo de Alimentos en Base de Datos
-                        </label>
-                        <div class="flex items-center gap-2">
-                            <span id="db_results_count"
-                                class="text-[11px] font-semibold text-emerald-700 bg-emerald-100/80 px-2.5 py-0.5 rounded-full">
-                                {{ count($catalogFoods ?? []) }} alimentos disponibles
-                            </span>
-                            @if(in_array(auth()->user()->role, ['admin', 'super_admin']))
-                                <a href="{{ route('admin.foods.create') }}" target="_blank"
-                                    class="inline-flex items-center gap-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 rounded-full shadow-2xs transition">
-                                    <span>+ Dar de Alta Alimento</span>
-                                </a>
-                            @endif
-                        </div>
-                    </div>
-
-                    <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                        <!-- Select por Categoría (sin repetir en BD) -->
-                        <div class="sm:col-span-5">
-                            <label for="db_category_select"
-                                class="block text-[11px] font-semibold text-slate-600 mb-1">Filtrar por Categoría</label>
-                            <select id="db_category_select"
-                                class="w-full rounded-xl border-slate-300 shadow-xs focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 text-sm py-2 px-3 bg-white font-medium text-slate-700">
-                                <option value="">Todas las categorías</option>
-                                @foreach($foodCategories ?? [] as $cat)
-                                    <option value="{{ $cat->id }}">{{ $cat->name }}</option>
-                                @endforeach
-                            </select>
-                        </div>
-
-                        <!-- Buscador por Nombre -->
-                        <div class="sm:col-span-7">
-                            <label for="db_search_input" class="block text-[11px] font-semibold text-slate-600 mb-1">Buscar
-                                Alimento por Nombre</label>
-                            <div class="relative">
-                                <input type="text" id="db_search_input"
-                                    placeholder="Ej. Pechuga de pollo, Arroz, Huevo, Leche, Avena..."
-                                    class="w-full rounded-xl border-slate-300 shadow-xs focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 text-sm py-2 pl-9 pr-8 bg-white">
-                                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                                    fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                        d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-                                </svg>
-                                <button type="button" id="btn_clear_db_search"
-                                    class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                            d="M6 18L18 6M6 6l12 12"></path>
-                                    </svg>
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Lista de Resultados de la Base de Datos -->
-                    <div id="db_food_results"
-                        class="max-h-56 overflow-y-auto bg-white rounded-xl shadow-xs border border-emerald-100 divide-y divide-slate-100">
-                        <!-- Injected dynamically via JS -->
-                    </div>
-
-
-                </div>
-
-                <!-- BÚSQUEDA FATSECRET (Secundaria / Colapsable) -->
-                <div id="fatsecret_search_box"
-                    class="hidden bg-gradient-to-br from-indigo-50/70 via-blue-50/50 to-slate-50 p-4 rounded-2xl border border-indigo-100/80">
-                    <label
-                        class="block text-xs font-bold text-indigo-900 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-                        <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-                        </svg>
-                        Buscador Nutricional Online (FatSecret API)
-                    </label>
-                    <div class="flex gap-2">
-                        <input type="text" id="fs_search_input" placeholder="Ej. Producto de marca o alimento externo..."
-                            class="flex-1 rounded-xl border-slate-300 shadow-xs focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 text-sm py-2 px-3 bg-white">
-                        <button type="button" id="btn_fs_search"
-                            class="bg-indigo-600 text-white px-4 py-2 rounded-xl hover:bg-indigo-700 font-semibold text-sm flex items-center gap-1.5 shadow-sm active:scale-95 transition-all">
-                            Buscar
-                        </button>
-                    </div>
-                    <div id="fs_loading" class="hidden mt-2 text-xs font-medium text-indigo-600 flex items-center gap-1.5">
-                        <svg class="animate-spin h-3.5 w-3.5" viewBox="0 0 24 24" fill="none">
-                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4">
-                            </circle>
-                            <path class="opacity-75" fill="currentColor"
-                                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
-                            </path>
-                        </svg>
-                        Consultando FatSecret...
-                    </div>
-                    <div id="fs_results"
-                        class="mt-3 max-h-48 overflow-y-auto hidden bg-white rounded-xl shadow-xs border border-indigo-100 divide-y divide-slate-100">
-                    </div>
-                </div>
-
-                <!-- Banner del Alimento Seleccionado desde la BD -->
-                <div id="selected_db_food_banner"
-                    class="hidden bg-emerald-50/90 border border-emerald-200 rounded-2xl p-3.5 space-y-2">
-                    <div class="flex items-start justify-between gap-2">
-                        <div>
-                            <span id="selected_db_food_cat"
-                                class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md"></span>
-                            <h5 id="selected_db_food_title" class="text-sm font-bold text-slate-900 mt-1"></h5>
-                        </div>
-                        <span class="text-[11px] font-semibold text-emerald-700">Porciones de referencia:</span>
-                    </div>
-                    <div id="selected_db_food_portions" class="flex flex-wrap gap-1.5">
-                        <!-- Quick portion buttons for the selected food -->
-                    </div>
-                </div>
-
-                <div class="flex items-center gap-3">
-                    <div class="h-px bg-slate-200 flex-1"></div>
-                    <span class="text-[11px] font-bold text-slate-400 uppercase tracking-widest">Cantidad, Unidad y Cálculo
-                        de Macros</span>
-                    <div class="h-px bg-slate-200 flex-1"></div>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Alimento seleccionado <span
-                            class="text-rose-500">*</span></label>
-                    <input type="text" id="modal_food_name" placeholder="Selecciona un alimento del buscador o escríbelo..."
-                        class="w-full rounded-xl border-slate-300 shadow-xs focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 text-sm py-2 px-3 font-medium">
-                </div>
-
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                        <div class="flex justify-between items-center mb-1">
-                            <label class="block text-xs font-semibold text-slate-700">Cantidad <span
-                                    class="text-rose-500">*</span></label>
-                            <span class="text-[10px] text-slate-400">Ej: 100, 150, 1, 1/2, 2</span>
-                        </div>
-                        <input type="text" id="modal_food_qty" value="100" placeholder="100"
-                            class="w-full rounded-xl border-slate-300 shadow-xs focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 text-sm py-2 px-3 font-bold text-slate-900">
-                        <div id="fraction_quick_buttons" class="flex flex-wrap gap-1 mt-2">
-                            <button type="button"
-                                class="btn-fraction text-[11px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 border border-slate-200 rounded-lg px-2 py-0.5 font-semibold text-slate-700 transition-colors"
-                                data-val="1/4">1/4</button>
-                            <button type="button"
-                                class="btn-fraction text-[11px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 border border-slate-200 rounded-lg px-2 py-0.5 font-semibold text-slate-700 transition-colors"
-                                data-val="1/3">1/3</button>
-                            <button type="button"
-                                class="btn-fraction text-[11px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 border border-slate-200 rounded-lg px-2 py-0.5 font-semibold text-slate-700 transition-colors"
-                                data-val="1/2">1/2</button>
-                            <button type="button"
-                                class="btn-fraction text-[11px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 border border-slate-200 rounded-lg px-2 py-0.5 font-semibold text-slate-700 transition-colors"
-                                data-val="3/4">3/4</button>
-                            <button type="button"
-                                class="btn-fraction text-[11px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 border border-slate-200 rounded-lg px-2 py-0.5 font-semibold text-slate-700 transition-colors"
-                                data-val="1">1</button>
-                            <button type="button"
-                                class="btn-fraction text-[11px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 border border-slate-200 rounded-lg px-2 py-0.5 font-semibold text-slate-700 transition-colors"
-                                data-val="1 1/2">1 1/2</button>
-                            <button type="button"
-                                class="btn-fraction text-[11px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 border border-slate-200 rounded-lg px-2 py-0.5 font-semibold text-slate-700 transition-colors"
-                                data-val="2">2</button>
-                            <button type="button"
-                                class="btn-fraction text-[11px] bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 border border-slate-200 rounded-lg px-2 py-0.5 font-semibold text-slate-700 transition-colors"
-                                data-val="100">100</button>
-                        </div>
-                    </div>
-
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">Unidad de Medida</label>
-                        <select id="modal_food_unit"
-                            class="w-full rounded-xl border-slate-300 shadow-xs focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 text-sm py-2 px-3 bg-white font-semibold text-slate-800">
-                            <option value="g">Gramos (g)</option>
-                            <option value="ml">Mililitros (ml)</option>
-                            <option value="taza">Taza (1 taza)</option>
-                            <option value="pz">Pieza (1 pieza)</option>
-                            <option value="cda">Cucharada (1 cda)</option>
-                            <option value="cdita">Cucharadita (cdita)</option>
-                            <option value="porcion">Porción</option>
-                            <option value="rebanada">Rebanada</option>
-                            <option value="scoop">Scoop / Medida</option>
-                            <option value="vaso">Vaso</option>
-                            <option value="lata">Lata</option>
-                        </select>
-                        <p id="unit_portion_detail_hint"
-                            class="text-[11px] text-emerald-700 font-medium mt-1.5 min-h-[16px]"></p>
-                    </div>
-                </div>
-
-                <!-- Nutrition Breakdown for the quantity and unit entered (Always Visible) -->
-                <div id="macro_breakdown_container" class="border border-slate-200 bg-slate-50/80 rounded-2xl p-4">
-                    <div class="flex items-center justify-between mb-2.5">
-                        <p class="text-xs font-bold text-slate-700 uppercase tracking-wider">Cálculo de Macronutrientes
-                            según Cantidad y Unidad</p>
-                        <span id="macro_calc_formula_badge"
-                            class="text-[11px] font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md">Tiempo
-                            real</span>
-                    </div>
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <div class="bg-white p-2.5 rounded-xl border border-slate-200/80 text-center">
-                            <label class="block text-[11px] text-slate-600 font-bold mb-0.5">Kcal (Calorías)</label>
-                            <input type="number" id="modal_food_cals" step="0.1" value="0"
-                                class="w-full text-center text-sm font-black text-slate-900 rounded-lg border-slate-200 shadow-xs focus:border-indigo-500 py-1">
-                        </div>
-                        <div class="bg-blue-50/60 p-2.5 rounded-xl border border-blue-200/80 text-center">
-                            <label class="block text-[11px] text-blue-700 font-bold mb-0.5">Proteína (g)</label>
-                            <input type="number" id="modal_food_prot" step="0.1" value="0"
-                                class="w-full text-center text-sm font-black text-blue-700 rounded-lg border-blue-200 shadow-xs focus:border-blue-500 py-1">
-                        </div>
-                        <div class="bg-amber-50/60 p-2.5 rounded-xl border border-amber-200/80 text-center">
-                            <label class="block text-[11px] text-amber-700 font-bold mb-0.5">Carbos (g)</label>
-                            <input type="number" id="modal_food_carbs" step="0.1" value="0"
-                                class="w-full text-center text-sm font-black text-amber-700 rounded-lg border-amber-200 shadow-xs focus:border-amber-500 py-1">
-                        </div>
-                        <div class="bg-emerald-50/60 p-2.5 rounded-xl border border-emerald-200/80 text-center">
-                            <label class="block text-[11px] text-emerald-700 font-bold mb-0.5">Grasa (g)</label>
-                            <input type="number" id="modal_food_fat" step="0.1" value="0"
-                                class="w-full text-center text-sm font-black text-emerald-700 rounded-lg border-emerald-200 shadow-xs focus:border-emerald-500 py-1">
-                        </div>
-                    </div>
-                </div>
-
-                <div class="pt-2 flex justify-end gap-3">
-                    <button type="button" onclick="document.getElementById('btn_close_modal').click()"
-                        class="px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors">
-                        Cancelar
-                    </button>
-                    <button type="button" id="btn_save_food"
-                        class="bg-indigo-600 text-white px-6 py-2.5 rounded-xl font-bold hover:bg-indigo-700 transition-colors shadow-md shadow-indigo-500/20 active:scale-95 text-sm flex items-center gap-1.5 cursor-pointer">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
-                        </svg>
-                        <span id="btn_save_food_text">Añadir a la Comida</span>
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
+    @include('admin.nutrition-plans._add_food_modal')
 @endsection
 
 @push('scripts')
@@ -1741,8 +1458,9 @@
                                 : 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-700 border border-indigo-200';
                         }
 
-                        if (modalFoodTitle) modalFoodTitle.textContent = `Modificar Alimento (Opción ${opt})`;
+                        if (modalFoodTitle) modalFoodTitle.textContent = `Modificar Alimento`;
                         if (btnSaveFoodText) btnSaveFoodText.textContent = 'Guardar Cambios';
+                        renderModalMealFoodsList(mIdx, opt);
 
                         modalFoodName.value = food.name;
                         modalFatsecretId.value = food.fatsecret_food_id || '';
@@ -1811,8 +1529,8 @@
                                 : 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-700 border border-indigo-200';
                         }
 
-                        if (modalFoodTitle) modalFoodTitle.textContent = `Añadir Alimento a Opción ${opt}`;
-                        if (btnSaveFoodText) btnSaveFoodText.textContent = `Añadir a Opción ${opt}`;
+                        if (modalFoodTitle) modalFoodTitle.textContent = `Añadir Alimento`;
+                        if (btnSaveFoodText) btnSaveFoodText.textContent = `Añadir a ${meals[idx]?.name || 'Comida'}`;
 
                         // Clear modal fields
                         currentSelectedDbFood = null;
@@ -1829,11 +1547,15 @@
                         if (macroCalcFormulaBadge) macroCalcFormulaBadge.textContent = 'Tiempo real';
                         if (dbSearchInput) dbSearchInput.value = '';
                         if (dbCategorySelect) dbCategorySelect.value = '';
+                        const feedbackEl = document.getElementById('modal_added_feedback');
+                        if (feedbackEl) feedbackEl.classList.add('hidden');
                         renderDbFoodCatalog();
+                        renderModalMealFoodsList(idx, opt);
 
                         modalAddFood.classList.remove('hidden');
                         modalAddFood.classList.add('flex');
                         document.body.style.overflow = 'hidden';
+                        setTimeout(() => { if (dbSearchInput) dbSearchInput.focus(); }, 80);
                     });
                 });
             }
@@ -1887,6 +1609,113 @@
                 document.body.style.overflow = '';
             });
 
+            function renderModalMealFoodsList(mealIdx, opt) {
+                const meal = meals[mealIdx];
+                const badgeEl = document.getElementById('modal_meal_name_badge');
+                const headingEl = document.getElementById('modal_meal_foods_heading');
+                const totalsEl = document.getElementById('modal_meal_foods_totals');
+                const listEl = document.getElementById('modal_meal_foods_list');
+                if (!meal || !listEl) return;
+
+                const mealName = (meal.name || `Comida ${mealIdx + 1}`).trim();
+                if (badgeEl) badgeEl.textContent = mealName;
+
+                const list = opt === 2 ? (meal.foods_option_2 || []) : (meal.foods || []);
+                if (headingEl) headingEl.textContent = `Alimentos en ${mealName} (${list.length})`;
+
+                let totKcal = 0, totP = 0, totC = 0, totG = 0;
+                list.forEach(f => {
+                    totKcal += parseFloat(f.calories) || 0;
+                    totP += parseFloat(f.protein) || 0;
+                    totC += parseFloat(f.carbs) || 0;
+                    totG += parseFloat(f.fat) || 0;
+                });
+
+                if (totalsEl) {
+                    totalsEl.textContent = `${Math.round(totKcal)} kcal · P:${totP.toFixed(1)} C:${totC.toFixed(1)} G:${totG.toFixed(1)}`;
+                }
+
+                if (list.length === 0) {
+                    listEl.innerHTML = '<p class="py-3 text-center text-slate-400 italic">Aún no hay alimentos en este tiempo.</p>';
+                    return;
+                }
+
+                listEl.innerHTML = list.map((f, fIdx) => `
+                    <div class="py-1.5 flex items-center justify-between gap-2">
+                        <div class="min-w-0 flex-1">
+                            <p class="font-bold text-slate-800 truncate text-[11px]">${String(f.name || '').replace(/</g, '&lt;')}</p>
+                            <p class="text-[10px] text-slate-500" data-modal-food-macros="${fIdx}">${Math.round(parseFloat(f.calories) || 0)} kcal · P:${(parseFloat(f.protein) || 0).toFixed(1)} C:${(parseFloat(f.carbs) || 0).toFixed(1)} G:${(parseFloat(f.fat) || 0).toFixed(1)}</p>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <input type="text" value="${String(f.serving_size ?? '1').replace(/"/g, '&quot;')}"
+                                data-edit-modal-qty="${fIdx}"
+                                class="w-14 text-center text-[11px] font-bold text-slate-900 rounded-md border border-slate-300 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 py-0.5 px-1"
+                                title="Editar cantidad en tiempo real">
+                            <span class="text-[10px] font-semibold text-slate-500 min-w-[20px]">${String(f.serving_unit || 'g').replace(/</g, '&lt;')}</span>
+                            <button type="button" data-remove-modal-food="${fIdx}"
+                                class="p-1 rounded-md text-rose-500 hover:bg-rose-50 hover:text-rose-700 transition cursor-pointer"
+                                title="Quitar de ${mealName}">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                `).join('');
+
+                listEl.querySelectorAll('[data-edit-modal-qty]').forEach(input => {
+                    input.addEventListener('input', function () {
+                        const fIdx = parseInt(this.getAttribute('data-edit-modal-qty'));
+                        const item = list[fIdx];
+                        if (!item) return;
+
+                        const rawVal = this.value.trim();
+                        const newQty = parseQuantityValue(rawVal);
+                        item.serving_size = rawVal || '0';
+
+                        const baseQty = parseFloat(item._baseQty) || parseQuantityValue(item.serving_size) || 1;
+                        if (baseQty > 0 && newQty >= 0) {
+                            const ratio = newQty / baseQty;
+                            const bCals = item._baseCals !== undefined ? parseFloat(item._baseCals) : parseFloat(item.calories) || 0;
+                            const bProt = item._baseProt !== undefined ? parseFloat(item._baseProt) : parseFloat(item.protein) || 0;
+                            const bCarbs = item._baseCarbs !== undefined ? parseFloat(item._baseCarbs) : parseFloat(item.carbs) || 0;
+                            const bFat = item._baseFat !== undefined ? parseFloat(item._baseFat) : parseFloat(item.fat) || 0;
+
+                            item.calories = parseFloat((bCals * ratio).toFixed(1));
+                            item.protein = parseFloat((bProt * ratio).toFixed(1));
+                            item.carbs = parseFloat((bCarbs * ratio).toFixed(1));
+                            item.fat = parseFloat((bFat * ratio).toFixed(1));
+                        }
+
+                        const macroEl = listEl.querySelector(`[data-modal-food-macros="${fIdx}"]`);
+                        if (macroEl) {
+                            macroEl.textContent = `${Math.round(item.calories || 0)} kcal · P:${(item.protein || 0).toFixed(1)} C:${(item.carbs || 0).toFixed(1)} G:${(item.fat || 0).toFixed(1)}`;
+                        }
+
+                        let k = 0, p = 0, c = 0, g = 0;
+                        list.forEach(x => {
+                            k += parseFloat(x.calories) || 0;
+                            p += parseFloat(x.protein) || 0;
+                            c += parseFloat(x.carbs) || 0;
+                            g += parseFloat(x.fat) || 0;
+                        });
+                        if (totalsEl) {
+                            totalsEl.textContent = `${Math.round(k)} kcal · P:${p.toFixed(1)} C:${c.toFixed(1)} G:${g.toFixed(1)}`;
+                        }
+                        renderMeals();
+                    });
+                });
+
+                listEl.querySelectorAll('[data-remove-modal-food]').forEach(btn => {
+                    btn.addEventListener('click', function () {
+                        const removeIdx = parseInt(this.getAttribute('data-remove-modal-food'));
+                        list.splice(removeIdx, 1);
+                        renderMeals();
+                        renderModalMealFoodsList(mealIdx, opt);
+                    });
+                });
+            }
+
             btnSaveFood.addEventListener('click', function () {
                 const idx = parseInt(modalMealIndex.value);
                 if (isNaN(idx) || !meals[idx]) return;
@@ -1917,7 +1746,9 @@
 
                 const targetFoods = opt === 2 ? meals[idx].foods_option_2 : meals[idx].foods;
                 const foodIdxStr = modalFoodIndex.value;
-                if (foodIdxStr !== '' && !isNaN(parseInt(foodIdxStr))) {
+                const isEditing = foodIdxStr !== '' && !isNaN(parseInt(foodIdxStr));
+
+                if (isEditing) {
                     const fIdx = parseInt(foodIdxStr);
                     targetFoods[fIdx] = updatedFood;
                 } else {
@@ -1925,12 +1756,44 @@
                 }
 
                 meals[idx].active_option = opt;
-
-                modalAddFood.classList.add('hidden');
-                modalAddFood.classList.remove('flex');
-                document.body.style.overflow = '';
-
                 renderMeals();
+
+                if (isEditing) {
+                    modalAddFood.classList.add('hidden');
+                    modalAddFood.classList.remove('flex');
+                    document.body.style.overflow = '';
+                    return;
+                }
+
+                // Mantener el modal abierto para seguir agregando alimentos al mismo tiempo de comida
+                renderModalMealFoodsList(idx, opt);
+
+                const feedbackEl = document.getElementById('modal_added_feedback');
+                const feedbackText = document.getElementById('modal_added_feedback_text');
+                if (feedbackEl && feedbackText) {
+                    feedbackText.textContent = `"${name}" (${rawQty || '1'} ${modalFoodUnit.value}) añadido a ${meals[idx].name || 'este tiempo'}`;
+                    feedbackEl.classList.remove('hidden');
+                    feedbackEl.classList.add('flex');
+                }
+
+                currentSelectedDbFood = null;
+                delete modalFoodQty.dataset.baseQty;
+                modalFoodName.value = '';
+                modalFatsecretId.value = '';
+                modalFoodUnit.value = 'g';
+                modalFoodQty.value = '100';
+                modalFoodCals.value = '0';
+                modalFoodProt.value = '0';
+                modalFoodCarbs.value = '0';
+                modalFoodFat.value = '0';
+                if (selectedDbFoodBanner) selectedDbFoodBanner.classList.add('hidden');
+                if (unitPortionDetailHint) unitPortionDetailHint.textContent = '';
+                if (macroCalcFormulaBadge) macroCalcFormulaBadge.textContent = 'Tiempo real';
+                if (dbSearchInput) {
+                    dbSearchInput.value = '';
+                    dbSearchInput.focus();
+                }
+                renderDbFoodCatalog();
             });
 
             // --- FATSECRET SEARCH LOGIC ---

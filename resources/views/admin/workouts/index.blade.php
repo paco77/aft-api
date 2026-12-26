@@ -92,15 +92,15 @@
                 No hay series registradas para los filtros seleccionados.
             </div>
         @else
-            <div class="overflow-x-auto">
+            <div class="overflow-auto max-h-[65vh] relative">
                 <table class="w-full border-separate" style="border-spacing: 6px 6px;">
                     <thead>
                         <tr>
-                            <th class="text-left text-xs font-semibold text-slate-400 px-3 py-2 sticky left-0 z-10 min-w-[200px]" style="background-color: #14161a;">
+                            <th class="text-left text-xs font-semibold text-slate-400 px-3 py-2.5 sticky top-0 left-0 z-30 min-w-[200px] border-b border-slate-800" style="background-color: #14161a;">
                                 Ejercicio
                             </th>
                             @foreach($progression['columns'] as $col)
-                                <th class="text-center px-2 py-2 min-w-[104px]">
+                                <th class="text-center px-2 py-2.5 sticky top-0 z-20 min-w-[104px] border-b border-slate-800" style="background-color: #14161a;">
                                     <a href="{{ route('admin.workouts.show', $col['session_id']) }}"
                                         class="block group" title="Ver sesión completa ({{ $col['date_full'] }})">
                                         <div class="text-xs font-bold {{ $col['is_comparison'] ? 'text-slate-400' : 'text-white group-hover:text-indigo-400' }} transition">

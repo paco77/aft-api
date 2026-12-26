@@ -81,22 +81,36 @@
             margin: 0 0.35rem !important;
             outline: none !important;
         }
-        /* Sticky Header for DataTables */
-        table.dataTable thead,
-        div.dt-container table thead,
-        .dataTables_wrapper table thead {
+        /* Global Scroll & Sticky Headers for ALL Tables (DataTables + Standard Tables) */
+        div.dt-container div.dt-layout-row.dt-layout-table {
+            display: block !important;
+            max-height: 68vh !important;
+            overflow: auto !important;
+            border-top: 1px solid #e2e8f0;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        div.dt-container div.dt-layout-row.dt-layout-table > div.dt-layout-cell {
+            display: block !important;
+            width: 100% !important;
+        }
+        #admin-main-scroll .overflow-x-auto:has(> table):not([class*="max-h-"]),
+        #admin-main-scroll .table-scroll-container {
+            max-height: 68vh;
+            overflow: auto !important;
+        }
+        #admin-main-scroll table thead {
             position: sticky !important;
             top: 0 !important;
             z-index: 20 !important;
         }
-        table.dataTable thead th,
-        div.dt-container table thead th,
-        .dataTables_wrapper table thead th {
+        #admin-main-scroll table thead th {
             position: sticky !important;
             top: 0 !important;
             z-index: 20 !important;
-            background-color: #f8fafc !important;
             box-shadow: 0 1px 0 #e2e8f0, 0 2px 4px -2px rgba(0, 0, 0, 0.05) !important;
+        }
+        #admin-main-scroll table thead th:not([style*="background-color"]) {
+            background-color: #f8fafc !important;
         }
         /* Bottom Pagination & Info Compact */
         div.dt-container div.dt-layout-row:last-child,
@@ -518,6 +532,19 @@
                     closeSidebar();
                 }
             });
+
+            // Garantizar contenedor con scroll vertical/horizontal en cualquier tabla suelta sin wrapper
+            setTimeout(function() {
+                document.querySelectorAll('#admin-main-scroll table').forEach(function(tbl) {
+                    if (tbl.closest('.dt-container, .dataTables_wrapper, .table-scroll-container, .overflow-auto, .overflow-x-auto')) {
+                        return;
+                    }
+                    const wrapper = document.createElement('div');
+                    wrapper.className = 'table-scroll-container w-full';
+                    tbl.parentNode.insertBefore(wrapper, tbl);
+                    wrapper.appendChild(tbl);
+                });
+            }, 150);
 
             // Close on window resize if switching to desktop
             window.addEventListener('resize', function() {

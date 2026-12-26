@@ -19,11 +19,16 @@
                     <form method="GET" action="{{ route('admin.users.workouts', $user) }}" class="flex flex-wrap items-center gap-2 ml-0 lg:ml-3">
                         <select name="plan_id" onchange="this.form.submit()"
                             class="rounded-lg border border-slate-700 bg-slate-900 text-slate-100 text-xs font-semibold px-3 py-1.5 focus:border-indigo-500 focus:outline-none">
-                            @foreach($progression['plans'] as $p)
-                                <option value="{{ $p['id'] }}" {{ (int) $progression['selected_plan_id'] === (int) $p['id'] ? 'selected' : '' }}>
-                                    {{ $p['name'] }} ({{ $p['sessions_count'] }} ses.)
+                            @foreach($progression['plans'] as $idx => $p)
+                                <option value="{{ $p['id'] }}" {{ !$progression['show_all_plans'] && (int) $progression['selected_plan_id'] === (int) $p['id'] ? 'selected' : '' }}>
+                                    {{ $p['name'] }} ({{ $p['sessions_count'] }} ses.){{ $idx === 0 ? ' · Último' : '' }}
                                 </option>
                             @endforeach
+                            @if(count($progression['plans']) > 1)
+                                <option value="all" {{ $progression['show_all_plans'] ? 'selected' : '' }}>
+                                    Ver todos los planes ({{ $progression['total_sessions'] }} ses.)
+                                </option>
+                            @endif
                         </select>
 
                         @if(!empty($progression['days']))
@@ -38,17 +43,19 @@
                             </select>
                         @endif
 
-                        @if($progression['compare_plan_id'])
+                        @if($progression['compare_plan_id'] && !$progression['show_all_plans'])
                             <input type="hidden" name="compare_plan_id" value="{{ $progression['compare_plan_id'] }}">
                         @endif
                     </form>
                 @endif
 
                 @php
-                    $otherPlans = array_values(array_filter(
-                        $progression['plans'] ?? [],
-                        fn($p) => (int) $p['id'] !== (int) $progression['selected_plan_id']
-                    ));
+                    $otherPlans = $progression['show_all_plans']
+                        ? []
+                        : array_values(array_filter(
+                            $progression['plans'] ?? [],
+                            fn($p) => (int) $p['id'] !== (int) $progression['selected_plan_id']
+                        ));
                 @endphp
                 @if(!empty($otherPlans))
                     <div class="flex flex-wrap items-center gap-1.5">

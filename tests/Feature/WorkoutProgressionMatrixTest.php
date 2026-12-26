@@ -96,26 +96,30 @@ class WorkoutProgressionMatrixTest extends TestCase
         $jalonRow = collect($matrix['rows'])->firstWhere('name', 'Jalón al pecho');
         $remoRow = collect($matrix['rows'])->firstWhere('name', 'Remo MAG amplio');
 
-        // Jalón: S1 baseline -> S2 strong_up + order_changed + PR -> S3 up + PR -> S4 down
-        $this->assertEquals('baseline', $jalonRow['cells'][0]['status']);
-        $this->assertEquals('RIR 1', $jalonRow['cells'][0]['sub_label']);
+        // Columnas ordenadas de la más reciente (index 0 = S4) a la más antigua (index 3 = S1)
+        $this->assertEquals('S4', $matrix['columns'][0]['code']);
+        $this->assertEquals('S1', $matrix['columns'][3]['code']);
 
-        $this->assertEquals('strong_up', $jalonRow['cells'][1]['status']);
-        $this->assertEquals('+2.5 =r', $jalonRow['cells'][1]['sub_label']);
-        $this->assertTrue($jalonRow['cells'][1]['order_changed']);
-        $this->assertEquals(2, $jalonRow['cells'][1]['position']);
+        // Jalón: index 0 = S4 (down), index 1 = S3 (up + PR), index 2 = S2 (strong_up + order_changed + PR), index 3 = S1 (baseline)
+        $this->assertEquals('down', $jalonRow['cells'][0]['status']);
+        $this->assertFalse($jalonRow['cells'][0]['is_pr']);
+
+        $this->assertEquals('up', $jalonRow['cells'][1]['status']);
+        $this->assertEquals('= +1r', $jalonRow['cells'][1]['sub_label']);
         $this->assertTrue($jalonRow['cells'][1]['is_pr']);
 
-        $this->assertEquals('up', $jalonRow['cells'][2]['status']);
-        $this->assertEquals('= +1r', $jalonRow['cells'][2]['sub_label']);
+        $this->assertEquals('strong_up', $jalonRow['cells'][2]['status']);
+        $this->assertEquals('+2.5 =r', $jalonRow['cells'][2]['sub_label']);
+        $this->assertTrue($jalonRow['cells'][2]['order_changed']);
+        $this->assertEquals(2, $jalonRow['cells'][2]['position']);
         $this->assertTrue($jalonRow['cells'][2]['is_pr']);
 
-        $this->assertEquals('down', $jalonRow['cells'][3]['status']);
-        $this->assertFalse($jalonRow['cells'][3]['is_pr']);
+        $this->assertEquals('baseline', $jalonRow['cells'][3]['status']);
+        $this->assertEquals('RIR 1', $jalonRow['cells'][3]['sub_label']);
 
-        // Remo S3: Igual
-        $this->assertEquals('same', $remoRow['cells'][2]['status']);
-        $this->assertEquals('= =r', $remoRow['cells'][2]['sub_label']);
+        // Remo S3 (index 1): Igual
+        $this->assertEquals('same', $remoRow['cells'][1]['status']);
+        $this->assertEquals('= =r', $remoRow['cells'][1]['sub_label']);
 
         // Vista Web 200 OK
         $this->actingAs($coach)
@@ -126,5 +130,73 @@ class WorkoutProgressionMatrixTest extends TestCase
             ->assertSee('62.5×10')
             ->assertSee('Abrir todas las series')
             ->assertSee('Cambió de lugar');
+    }
+
+    public function test_defaults_to_latest_plan_only_and_supports_all_plans_option(): void
+    {
+        $coach = User::factory()->create(['role' => 'coach', 'is_active' => true]);
+        $client = User::factory()->create(['role' => 'client', 'coach_id' => $coach->id, 'is_active' => true]);
+
+        $mg = MuscleGroup::create(['name' => 'Pierna', 'slug' => 'pierna']);
+        $exOld = Exercise::create(['name' => 'Sentadilla Libre', 'muscle_group_id' => $mg->id, 'slug' => 'sentadilla']);
+        $exNew = Exercise::create(['name' => 'Prensa Inclinada', 'muscle_group_id' => $mg->id, 'slug' => 'prensa']);
+
+        $oldPlan = MonthlyPlan::create([
+            'user_id' => $coach->id,
+            'assigned_client_id' => $client->id,
+            'month' => 9,
+            'year' => 2026,
+            'days_per_week' => 3,
+            'split_type' => 'Plan Septiembre',
+        ]);
+        $oldDay = TrainingDay::create(['monthly_plan_id' => $oldPlan->id, 'day_number' => 1, 'label' => 'Pierna']);
+        $peOld = PlannedExercise::create(['training_day_id' => $oldDay->id, 'exercise_id' => $exOld->id, 'client_id' => $client->id, 'sets' => 3, 'min_reps' => 8, 'max_reps' => 12]);
+        $sOld = WorkoutSession::create(['user_id' => $client->id, 'training_day_id' => $oldDay->id, 'start_time' => '2026-09-10 10:00:00']);
+        $lOld = ExerciseLog::create(['workout_session_id' => $sOld->id, 'planned_exercise_id' => $peOld->id]);
+        SetLog::create(['exercise_log_id' => $lOld->id, 'set_number' => 1, 'weight' => 100, 'reps' => 8, 'rpe' => 8]);
+
+        $newPlan = MonthlyPlan::create([
+            'user_id' => $coach->id,
+            'assigned_client_id' => $client->id,
+            'month' => 10,
+            'year' => 2026,
+            'days_per_week' => 3,
+            'split_type' => 'Plan Octubre',
+        ]);
+        $newDay = TrainingDay::create(['monthly_plan_id' => $newPlan->id, 'day_number' => 1, 'label' => 'Pierna']);
+        $peNew = PlannedExercise::create(['training_day_id' => $newDay->id, 'exercise_id' => $exNew->id, 'client_id' => $client->id, 'sets' => 3, 'min_reps' => 8, 'max_reps' => 12]);
+        $sNew = WorkoutSession::create(['user_id' => $client->id, 'training_day_id' => $newDay->id, 'start_time' => '2026-10-15 10:00:00']);
+        $lNew = ExerciseLog::create(['workout_session_id' => $sNew->id, 'planned_exercise_id' => $peNew->id]);
+        SetLog::create(['exercise_log_id' => $lNew->id, 'set_number' => 1, 'weight' => 180, 'reps' => 10, 'rpe' => 9]);
+
+        // Por defecto: solo muestra el último plan (Plan Octubre)
+        $defaultMatrix = app(WorkoutProgressionAnalyzer::class)->buildMatrix($client);
+        $this->assertFalse($defaultMatrix['show_all_plans']);
+        $this->assertEquals($newPlan->id, $defaultMatrix['selected_plan_id']);
+        $this->assertCount(1, $defaultMatrix['columns']);
+        $this->assertEquals('Prensa Inclinada', $defaultMatrix['rows'][0]['name']);
+
+        // Al elegir "Ver todos los planes" (plan_id=all): muestra ambos ordenados del más reciente al más antiguo
+        $allMatrix = app(WorkoutProgressionAnalyzer::class)->buildMatrix($client, null, null, null, true);
+        $this->assertTrue($allMatrix['show_all_plans']);
+        $this->assertCount(2, $allMatrix['columns']);
+        $this->assertEquals($sNew->id, $allMatrix['columns'][0]['session_id']);
+        $this->assertEquals($sOld->id, $allMatrix['columns'][1]['session_id']);
+        $this->assertEquals('Prensa Inclinada', $allMatrix['rows'][0]['name']);
+        $this->assertEquals('Sentadilla Libre', $allMatrix['rows'][1]['name']);
+
+        // Verificar en vista web que aparece la opción "Ver todos los planes" y funciona ?plan_id=all
+        $this->actingAs($coach)
+            ->get(route('admin.users.workouts', $client))
+            ->assertOk()
+            ->assertSee('Ver todos los planes')
+            ->assertSee('Prensa Inclinada')
+            ->assertDontSee('Sentadilla Libre');
+
+        $this->actingAs($coach)
+            ->get(route('admin.users.workouts', ['user' => $client->id, 'plan_id' => 'all']))
+            ->assertOk()
+            ->assertSee('Prensa Inclinada')
+            ->assertSee('Sentadilla Libre');
     }
 }

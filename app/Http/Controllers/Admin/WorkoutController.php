@@ -28,11 +28,13 @@ class WorkoutController extends Controller
             ->orderBy('start_time', 'desc')
             ->get();
 
-        $planId = $request->filled('plan_id') ? (int) $request->query('plan_id') : null;
-        $comparePlanId = $request->filled('compare_plan_id') ? (int) $request->query('compare_plan_id') : null;
+        $rawPlanId = $request->query('plan_id');
+        $showAllPlans = ($rawPlanId === 'all');
+        $planId = (!$showAllPlans && is_numeric($rawPlanId)) ? (int) $rawPlanId : null;
+        $comparePlanId = (!$showAllPlans && $request->filled('compare_plan_id')) ? (int) $request->query('compare_plan_id') : null;
         $dayNumber = $request->filled('day_number') ? (int) $request->query('day_number') : null;
 
-        $progression = $this->progressionAnalyzer->buildMatrix($user, $planId, $comparePlanId, $dayNumber);
+        $progression = $this->progressionAnalyzer->buildMatrix($user, $planId, $comparePlanId, $dayNumber, $showAllPlans);
 
         return view('admin.workouts.index', compact('user', 'sessions', 'progression'));
     }

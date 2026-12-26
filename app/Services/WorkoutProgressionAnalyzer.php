@@ -17,7 +17,8 @@ class WorkoutProgressionAnalyzer
         User $user,
         ?int $planId = null,
         ?int $comparePlanId = null,
-        ?int $dayNumber = null
+        ?int $dayNumber = null,
+        bool $showAllPlans = false
     ): array {
         $allSessions = WorkoutSession::where('user_id', $user->id)
             ->with([
@@ -49,8 +50,11 @@ class WorkoutProgressionAnalyzer
         }
         usort($plansMap, fn ($a, $b) => $b['latest_at'] <=> $a['latest_at']);
 
-        // Seleccionar por defecto el plan más reciente si existe y no se especificó
-        if ($planId === null && !empty($plansMap)) {
+        // Mostrar solo el último plan por defecto, salvo que el usuario elija ver todos los planes
+        if ($showAllPlans) {
+            $planId = null;
+            $comparePlanId = null;
+        } elseif ($planId === null && !empty($plansMap)) {
             $planId = $plansMap[0]['id'];
         }
 
@@ -99,6 +103,9 @@ class WorkoutProgressionAnalyzer
             $dateLabel = $s->start_time
                 ? Carbon::parse($s->start_time)->locale('es')->translatedFormat('j M')
                 : ('S' . $curIdx);
+            if ($showAllPlans && $s->trainingDay?->monthlyPlan?->name) {
+                $dateLabel .= ' · ' . $s->trainingDay->monthlyPlan->name;
+            }
             $columns[] = $this->makeColumnMeta($s, 'S' . $curIdx++, $dateLabel, false);
         }
 
@@ -126,9 +133,13 @@ class WorkoutProgressionAnalyzer
                         'note' => $plannedNotes !== '' ? $plannedNotes : null,
                         'cells' => [],
                         'first_order' => $position,
+                        'latest_at' => $session->start_time?->timestamp ?? 0,
                     ];
-                } elseif (!$rowsMap[$exKey]['note'] && $plannedNotes !== '') {
-                    $rowsMap[$exKey]['note'] = $plannedNotes;
+                } else {
+                    if (!$rowsMap[$exKey]['note'] && $plannedNotes !== '') {
+                        $rowsMap[$exKey]['note'] = $plannedNotes;
+                    }
+                    $rowsMap[$exKey]['latest_at'] = max($rowsMap[$exKey]['latest_at'], $session->start_time?->timestamp ?? 0);
                 }
 
                 // Evaluar todas las series de este ejercicio en esta sesión
@@ -250,16 +261,28 @@ class WorkoutProgressionAnalyzer
                 $evaluatedCells[$colIdx] = $cell;
             }
 
-            $row['cells'] = $evaluatedCells;
+            // Invertir celdas para mostrar de la sesión más reciente (izquierda) a la más antigua (derecha)
+            $row['cells'] = array_reverse($evaluatedCells);
             $rows[] = $row;
         }
 
-        usort($rows, fn ($a, $b) => $a['first_order'] <=> $b['first_order']);
+        // Invertir columnas para mostrar de la sesión más reciente a la más antigua
+        $columns = array_reverse($columns);
+
+        // Ordenar ejercicios de los más recientes a los más antiguos (desempate por orden en la sesión)
+        usort($rows, function ($a, $b) {
+            if (($b['latest_at'] ?? 0) !== ($a['latest_at'] ?? 0)) {
+                return ($b['latest_at'] ?? 0) <=> ($a['latest_at'] ?? 0);
+            }
+            return $a['first_order'] <=> $b['first_order'];
+        });
 
         return [
             'plans' => array_values($plansMap),
             'days' => array_values($daysMap),
             'selected_plan_id' => $planId,
+            'show_all_plans' => $showAllPlans,
+            'total_sessions' => $allSessions->count(),
             'compare_plan_id' => $comparePlanId,
             'selected_day_number' => $dayNumber,
             'columns' => $columns,

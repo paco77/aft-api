@@ -61,6 +61,7 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::post('exchanges/{food}/definition', [\App\Http\Controllers\Admin\FoodExchangeGroupController::class, 'updateDefinition'])->name('exchanges.update-definition');
     Route::post('nutrition-plans/smae/auto-distribute', [\App\Http\Controllers\Admin\NutritionPlanController::class, 'autoDistributeExchanges'])->name('nutrition-plans.smae.auto-distribute');
     Route::post('nutrition-plans/smae/calculate', [\App\Http\Controllers\Admin\NutritionPlanController::class, 'calculateSmaePreview'])->name('nutrition-plans.smae.calculate');
+    Route::post('nutrition-plans/generate-option-2', [\App\Http\Controllers\Admin\NutritionPlanController::class, 'generateOption2'])->name('nutrition-plans.generate-option-2');
     Route::post('nutrition-plans/{nutrition_plan}/duplicate', [\App\Http\Controllers\Admin\NutritionPlanController::class, 'duplicate'])->name('nutrition-plans.duplicate');
     Route::get('nutrition-plans/{nutrition_plan}/substitutions', [\App\Http\Controllers\Admin\NutritionPlanSmaeController::class, 'substitutions'])->name('nutrition-plans.substitutions');
     Route::post('nutrition-plans/{nutrition_plan}/substitutions/groups', [\App\Http\Controllers\Admin\NutritionPlanSmaeController::class, 'storeSubstitutionGroup'])->name('nutrition-plans.substitutions.groups.store');

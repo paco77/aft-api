@@ -8,6 +8,7 @@ use App\Models\FoodCategory;
 use App\Models\FoodExchangeGroup;
 use App\Models\NutritionPlan;
 use App\Services\Nutrition\ExchangeDistributor;
+use App\Services\Nutrition\FoodSwapService;
 use App\Services\Nutrition\NutritionCalculator;
 use App\Services\Nutrition\NutritionPlanPublisher;
 use Illuminate\Http\Request;
@@ -380,6 +381,33 @@ class NutritionPlanController extends Controller
             $validated['meals'] ?? [],
             $validated['targets'] ?? [],
             $validated['modality']
+        );
+
+        return response()->json($result);
+    }
+
+    /**
+     * Endpoint AJAX: genera automáticamente una Opción 2 equivalente a partir de los alimentos de Opción 1.
+     */
+    public function generateOption2(Request $request, FoodSwapService $swapService)
+    {
+        $validated = $request->validate([
+            'foods' => 'required|array|min:1',
+            'foods.*.name' => 'required|string|max:255',
+            'foods.*.serving_size' => 'nullable',
+            'foods.*.serving_unit' => 'nullable|string|max:50',
+            'foods.*.calories' => 'nullable|numeric|min:0',
+            'foods.*.protein' => 'nullable|numeric|min:0',
+            'foods.*.carbs' => 'nullable|numeric|min:0',
+            'foods.*.fat' => 'nullable|numeric|min:0',
+            'foods.*.food_id' => 'nullable|integer',
+            'exclude_names' => 'nullable|array',
+            'exclude_names.*' => 'string|max:255',
+        ]);
+
+        $result = $swapService->generateEquivalentOption(
+            $validated['foods'],
+            $validated['exclude_names'] ?? []
         );
 
         return response()->json($result);

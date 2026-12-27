@@ -855,11 +855,17 @@
                             <div class="mt-3 p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-100 text-indigo-900 text-xs flex items-center justify-between flex-wrap gap-2">
                                 <div class="flex items-center gap-2">
                                     <span class="text-indigo-500 font-bold">ℹ️</span>
-                                    <span class="text-slate-600">La <strong>Opción 2 es opcional</strong>. Si deseas ofrecer una alternativa equivalente (máx. 10% de variación), añade alimentos o copia la Opción 1.</span>
+                                    <span class="text-slate-600">La <strong>Opción 2 es opcional</strong>. Puedes generarla automáticamente con alimentos equivalentes o copiar la Opción 1.</span>
                                 </div>
-                                <button type="button" class="btn-copy-option text-[11px] font-bold text-indigo-700 hover:text-indigo-900 bg-white hover:bg-indigo-100 px-3 py-1 rounded-lg border border-indigo-200 shadow-2xs transition-all cursor-pointer" data-meal-idx="${mealIndex}">
-                                    Copiar Opción 1 a Opción 2
-                                </button>
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <button type="button" class="btn-auto-option2 text-[11px] font-bold text-white bg-purple-600 hover:bg-purple-700 px-3 py-1.5 rounded-lg shadow-xs transition-all cursor-pointer flex items-center gap-1" data-meal-idx="${mealIndex}">
+                                        <span>✨</span>
+                                        <span>Generar Opción 2 Automática</span>
+                                    </button>
+                                    <button type="button" class="btn-copy-option text-[11px] font-bold text-indigo-700 hover:text-indigo-900 bg-white hover:bg-indigo-100 px-3 py-1.5 rounded-lg border border-indigo-200 shadow-2xs transition-all cursor-pointer" data-meal-idx="${mealIndex}">
+                                        Copiar Opción 1
+                                    </button>
+                                </div>
                             </div>`;
                     }
 
@@ -899,7 +905,12 @@
                                         </button>
                                     </div>
 
-                                    <div class="flex items-center gap-2">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        ${hasOpt1 ? `
+                                        <button type="button" class="btn-auto-option2 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs" data-meal-idx="${mealIndex}" title="Genera automáticamente alimentos equivalentes para la Opción 2">
+                                            <span>${hasOpt2 ? '🔄' : '✨'}</span>
+                                            <span>${hasOpt2 ? 'Regenerar Opción 2' : 'Opción 2 Automática'}</span>
+                                        </button>` : ''}
                                         <button type="button" class="btn-open-modal text-xs font-bold ${activeOpt === 1 ? 'text-indigo-600 bg-indigo-50 hover:bg-indigo-100' : 'text-purple-600 bg-purple-50 hover:bg-purple-100'} px-3.5 py-1.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs" data-meal-idx="${mealIndex}" data-opt="${activeOpt}">
                                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
                                             + Añadir Alimento a Opción ${activeOpt}
@@ -1339,6 +1350,53 @@
                         if (meals[mIdx]) {
                             meals[mIdx].active_option = opt;
                             renderMeals();
+                        }
+                    });
+                });
+
+                // Generar Opción 2 Automática con alimentos equivalentes
+                document.querySelectorAll('.btn-auto-option2').forEach(btn => {
+                    btn.addEventListener('click', async function () {
+                        const mIdx = parseInt(this.getAttribute('data-meal-idx'));
+                        const meal = meals[mIdx];
+                        if (!meal || !meal.foods || meal.foods.length === 0) {
+                            alert('Primero añade al menos un alimento en la Opción 1.');
+                            return;
+                        }
+
+                        const prevHtml = this.innerHTML;
+                        this.disabled = true;
+                        this.innerHTML = '<span>⏳</span><span>Generando equivalentes...</span>';
+
+                        const excludeNames = (meal.foods_option_2 || []).map(f => f.name).filter(Boolean);
+
+                        try {
+                            const res = await fetch(@json(route('admin.nutrition-plans.generate-option-2')), {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'Accept': 'application/json',
+                                    'X-CSRF-TOKEN': @json(csrf_token()),
+                                    'X-Requested-With': 'XMLHttpRequest',
+                                },
+                                body: JSON.stringify({
+                                    foods: meal.foods,
+                                    exclude_names: excludeNames,
+                                }),
+                            });
+
+                            if (!res.ok) throw new Error('No se pudo generar la Opción 2 automática.');
+                            const data = await res.json();
+
+                            if (Array.isArray(data.foods_option_2) && data.foods_option_2.length > 0) {
+                                meal.foods_option_2 = data.foods_option_2;
+                                meal.active_option = 2;
+                                renderMeals();
+                            }
+                        } catch (err) {
+                            alert(err.message || 'Error generando la Opción 2 automática.');
+                            this.disabled = false;
+                            this.innerHTML = prevHtml;
                         }
                     });
                 });

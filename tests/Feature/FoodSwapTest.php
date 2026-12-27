@@ -226,4 +226,43 @@ class FoodSwapTest extends TestCase
         $this->assertEquals(136.2, (float) $data['mealFood']->serving_size);
         $this->assertEquals(28.2, (float) $data['mealFood']->carbs);
     }
+
+    public function test_coach_can_auto_generate_equivalent_option_2_and_regenerate_fresh_choice(): void
+    {
+        $data = $this->seedSampleData();
+        $this->actingAs($data['coach']);
+
+        $opt1 = [
+            [
+                'food_id' => $data['arroz']->id,
+                'name' => 'Arroz blanco (Cocido)',
+                'serving_size' => '100',
+                'serving_unit' => 'g',
+                'calories' => 130,
+                'protein' => 2.7,
+                'carbs' => 28.2,
+                'fat' => 0.3,
+            ],
+        ];
+
+        // 1. Primera generación automática -> elige equivalente (Camote o Papa) con 28.2g carbs exactos
+        $res1 = $this->postJson(route('admin.nutrition-plans.generate-option-2'), [
+            'foods' => $opt1,
+        ])->assertOk();
+
+        $res1->assertJsonPath('swapped_count', 1);
+        $first = $res1->json('foods_option_2.0');
+        $this->assertNotEquals('Arroz blanco (Cocido)', $first['name']);
+        $this->assertEquals(28.2, (float) $first['carbs']);
+
+        // 2. Regenerar excluyendo la primera elección -> elige el otro alimento equivalente
+        $res2 = $this->postJson(route('admin.nutrition-plans.generate-option-2'), [
+            'foods' => $opt1,
+            'exclude_names' => [$first['name']],
+        ])->assertOk();
+
+        $second = $res2->json('foods_option_2.0');
+        $this->assertNotEquals($first['name'], $second['name']);
+        $this->assertEquals(28.2, (float) $second['carbs']);
+    }
 }

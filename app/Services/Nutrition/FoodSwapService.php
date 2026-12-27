@@ -519,4 +519,185 @@ class FoodSwapService
     {
         return Str::lower(Str::ascii(trim($value)));
     }
+
+    /**
+     * Genera automáticamente una Opción 2 equivalente a partir de los alimentos de la Opción 1,
+     * eligiendo alimentos equivalentes del mismo grupo/subgrupo y ajustando los gramos
+     * para igualar el macronutriente principal y mantener las calorías/macros lo más cercanos posible.
+     */
+    public function generateEquivalentOption(array $option1Foods, array $excludeNames = []): array
+    {
+        $usedNames = [];
+        foreach ($option1Foods as $f) {
+            $n = $this->normalize((string) ($f['name'] ?? ''));
+            if ($n !== '') {
+                $usedNames[$n] = true;
+            }
+        }
+
+        $preferredExclude = [];
+        foreach ($excludeNames as $ex) {
+            $n = $this->normalize((string) $ex);
+            if ($n !== '') {
+                $preferredExclude[$n] = true;
+            }
+        }
+
+        $generated = [];
+        $swappedCount = 0;
+
+        foreach ($option1Foods as $item) {
+            $mealFood = new MealFood([
+                'food_id' => !empty($item['food_id']) ? (int) $item['food_id'] : null,
+                'name' => trim((string) ($item['name'] ?? '')),
+                'serving_size' => is_numeric($item['serving_size'] ?? null) ? (float) $item['serving_size'] : 100,
+                'serving_unit' => trim((string) ($item['serving_unit'] ?? 'g')) ?: 'g',
+                'calories' => (float) ($item['calories'] ?? 0),
+                'protein' => (float) ($item['protein'] ?? 0),
+                'carbs' => (float) ($item['carbs'] ?? 0),
+                'fat' => (float) ($item['fat'] ?? 0),
+            ]);
+
+            $sourceFood = $this->resolveSourceFood($mealFood);
+            $sourceGroup = $this->resolveExchangeGroup($mealFood, $sourceFood);
+            $matchBy = $this->resolveMatchMacro('auto', $mealFood, $sourceGroup);
+            $targetValue = $this->getTargetMacroValue($mealFood, $matchBy);
+
+            if ($targetValue <= 0) {
+                $matchBy = 'calories';
+                $targetValue = max(1.0, (float) $mealFood->calories);
+            }
+
+            $query = Food::active()->with(['exchangeGroup:id,name,short_name,color,slug']);
+            if ($sourceGroup) {
+                $query->where('food_exchange_group_id', $sourceGroup->id);
+            } else {
+                $slugs = $this->compatibleGroupSlugsForMacro($matchBy);
+                if (!empty($slugs)) {
+                    $groupIds = FoodExchangeGroup::whereIn('slug', $slugs)->pluck('id');
+                    if ($groupIds->isNotEmpty()) {
+                        $query->whereIn('food_exchange_group_id', $groupIds);
+                    }
+                }
+            }
+
+            $candidates = $query->orderBy('name')->get();
+
+            // Deduplicar candidatos prefiriendo porción de 100 g
+            $unique = [];
+            $sourceNameNorm = $this->normalize($sourceFood?->name ?? $mealFood->name);
+            foreach ($candidates as $cand) {
+                $candNorm = $this->normalize($cand->name);
+                if ($candNorm === $sourceNameNorm || isset($usedNames[$candNorm])) {
+                    continue;
+                }
+                if ($sourceFood && (int) $cand->id === (int) $sourceFood->id) {
+                    continue;
+                }
+                $key = $candNorm . '|' . $this->normalize($cand->state ?? '');
+                $isPer100 = str_contains(mb_strtolower((string) $cand->portion_type), '100');
+                if (!isset($unique[$key]) || $isPer100) {
+                    $unique[$key] = $cand;
+                }
+            }
+
+            $sourceSubgroupId = $sourceFood?->food_exchange_subgroup_id;
+            $sourceSubcatNorm = $this->normalize($sourceFood?->subcategory ?? '');
+
+            $scored = [];
+            foreach ($unique as $cand) {
+                $calc = $this->calculateAdjustedSwap($cand, $matchBy, $targetValue);
+                if ($calc === null) {
+                    continue;
+                }
+
+                // Distancia combinada de macros respecto al alimento original (menor = más equivalente)
+                $kcalDiff = abs($calc['calories'] - (float) $mealFood->calories);
+                $protDiff = abs($calc['protein'] - (float) $mealFood->protein) * 4.0;
+                $carbDiff = abs($calc['carbs'] - (float) $mealFood->carbs) * 4.0;
+                $fatDiff = abs($calc['fat'] - (float) $mealFood->fat) * 9.0;
+                $macroDistance = $kcalDiff + $protDiff + $carbDiff + $fatDiff;
+
+                $sameSubgroup = ($sourceSubgroupId && (int) $cand->food_exchange_subgroup_id === (int) $sourceSubgroupId)
+                    || ($sourceSubcatNorm !== '' && $this->normalize($cand->subcategory ?? '') === $sourceSubcatNorm);
+
+                $dispName = $this->formatDisplayName($cand);
+                $wasPreviouslyUsed = isset($preferredExclude[$this->normalize($dispName)]) || isset($preferredExclude[$this->normalize($cand->name)]);
+
+                $scored[] = [
+                    'cand' => $cand,
+                    'display_name' => $dispName,
+                    'calc' => $calc,
+                    'same_subgroup' => $sameSubgroup,
+                    'was_prev' => $wasPreviouslyUsed,
+                    'score' => $macroDistance,
+                ];
+            }
+
+            // Ordenar: 1) No repetido en intento previo (al regenerar), 2) Mismo subgrupo, 3) Menor diferencia total de macros
+            usort($scored, function (array $a, array $b) {
+                if ($a['was_prev'] !== $b['was_prev']) {
+                    return $a['was_prev'] ? 1 : -1;
+                }
+                if ($a['same_subgroup'] !== $b['same_subgroup']) {
+                    return $a['same_subgroup'] ? -1 : 1;
+                }
+                return $a['score'] <=> $b['score'];
+            });
+
+            $best = $scored[0] ?? null;
+
+            if ($best) {
+                $cand = $best['cand'];
+                $calc = $best['calc'];
+                $usedNames[$this->normalize($cand->name)] = true;
+                $swappedCount++;
+
+                $generated[] = [
+                    'food_id' => $cand->id,
+                    'fatsecret_food_id' => null,
+                    'name' => $best['display_name'],
+                    'serving_size' => (string) $calc['grams'],
+                    'serving_unit' => 'g',
+                    'calories' => $calc['calories'],
+                    'protein' => $calc['protein'],
+                    'carbs' => $calc['carbs'],
+                    'fat' => $calc['fat'],
+                    '_baseQty' => $calc['grams'],
+                    '_baseCals' => $calc['calories'],
+                    '_baseProt' => $calc['protein'],
+                    '_baseCarbs' => $calc['carbs'],
+                    '_baseFat' => $calc['fat'],
+                    'matched_by' => self::MATCH_LABELS[$matchBy] ?? 'Calorías',
+                    'replaced_from' => $mealFood->name,
+                ];
+            } else {
+                // Si no hay equivalente en catálogo (ej. alimento manual sin coincidencia), conservar original
+                $generated[] = [
+                    'food_id' => $item['food_id'] ?? null,
+                    'fatsecret_food_id' => $item['fatsecret_food_id'] ?? null,
+                    'name' => $mealFood->name,
+                    'serving_size' => (string) ($item['serving_size'] ?? '1'),
+                    'serving_unit' => $mealFood->serving_unit,
+                    'calories' => round((float) $mealFood->calories, 1),
+                    'protein' => round((float) $mealFood->protein, 1),
+                    'carbs' => round((float) $mealFood->carbs, 1),
+                    'fat' => round((float) $mealFood->fat, 1),
+                    '_baseQty' => (float) ($item['_baseQty'] ?? $mealFood->serving_size ?: 100),
+                    '_baseCals' => (float) ($item['_baseCals'] ?? $mealFood->calories),
+                    '_baseProt' => (float) ($item['_baseProt'] ?? $mealFood->protein),
+                    '_baseCarbs' => (float) ($item['_baseCarbs'] ?? $mealFood->carbs),
+                    '_baseFat' => (float) ($item['_baseFat'] ?? $mealFood->fat),
+                    'matched_by' => null,
+                    'replaced_from' => $mealFood->name,
+                ];
+            }
+        }
+
+        return [
+            'foods_option_2' => $generated,
+            'swapped_count' => $swappedCount,
+            'total_count' => count($generated),
+        ];
+    }
 }

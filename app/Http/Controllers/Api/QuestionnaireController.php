@@ -441,6 +441,64 @@ class QuestionnaireController extends Controller
     }
 
     /**
+     * Permite al coach (o admin) enviar una alerta al cliente para responder un cuestionario activo.
+     */
+    public function sendAlert(Request $request, User $client)
+    {
+        $user = $request->user();
+        if (!in_array($user->role, ['admin', 'super_admin', 'coach'])) {
+            return response()->json(['message' => 'Solo coaches y administradores pueden enviar alertas.'], 403);
+        }
+
+        if ($user->role === 'coach' && (int) $client->coach_id !== (int) $user->id) {
+            return response()->json(['message' => 'Solo puedes enviar alertas a tus propios clientes.'], 403);
+        }
+
+        $validated = $request->validate([
+            'questionnaire_id' => 'required|integer|exists:coach_questionnaires,id',
+        ]);
+
+        $questionnaire = CoachQuestionnaire::where('id', $validated['questionnaire_id'])
+            ->where('is_active', true)
+            ->firstOrFail();
+
+        if ($user->role === 'coach' && (int) $questionnaire->coach_id !== (int) $user->id) {
+            return response()->json(['message' => 'No tienes permiso para enviar este cuestionario.'], 403);
+        }
+
+        $existingAlert = ClientProgressLog::where('client_id', $client->id)
+            ->where('review_questionnaire_id', $questionnaire->id)
+            ->where('request_review_questionnaire', true)
+            ->whereNull('review_questionnaire_completed_at')
+            ->latest('id')
+            ->first();
+
+        if ($existingAlert) {
+            $existingAlert->update([
+                'recorded_at' => $existingAlert->recorded_at ?: now(),
+                'updated_at' => now(),
+            ]);
+            $alertLog = $existingAlert->fresh();
+        } else {
+            $alertLog = ClientProgressLog::create([
+                'client_id' => $client->id,
+                'coach_id' => $client->coach_id ?: $user->id,
+                'recorded_at' => now(),
+                'comments' => "Cuestionario solicitado por tu coach: {$questionnaire->title}",
+                'request_review_questionnaire' => true,
+                'review_questionnaire_id' => $questionnaire->id,
+                'review_questionnaire_completed_at' => null,
+            ]);
+        }
+
+        return response()->json([
+            'message' => "Alerta enviada a {$client->name} para contestar \"{$questionnaire->title}\".",
+            'progress_log_id' => $alertLog->id,
+            'questionnaire_id' => $questionnaire->id,
+        ]);
+    }
+
+    /**
      * Consultar respuestas de un cuestionario.
      */
     public function responses(Request $request, CoachQuestionnaire $questionnaire)

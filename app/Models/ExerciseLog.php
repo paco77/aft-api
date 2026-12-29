@@ -9,7 +9,24 @@ class ExerciseLog extends Model
     protected $fillable = [
         'workout_session_id',
         'planned_exercise_id',
+        'tonnage',
     ];
+
+    protected $casts = [
+        'tonnage' => 'float',
+    ];
+
+    public function recalculateTonnage(): float
+    {
+        $total = (float) $this->setLogs()
+            ->selectRaw('COALESCE(SUM(COALESCE(weight, 0) * COALESCE(reps, 0)), 0) as total')
+            ->value('total');
+
+        $rounded = round($total, 2);
+        $this->updateQuietly(['tonnage' => $rounded]);
+
+        return $rounded;
+    }
 
     public function workoutSession()
     {

@@ -19,4 +19,19 @@ class SetLog extends Model
     {
         return $this->belongsTo(ExerciseLog::class);
     }
+
+    protected static function booted()
+    {
+        $syncTonnage = function (SetLog $setLog) {
+            if ($setLog->exercise_log_id) {
+                $exerciseLog = ExerciseLog::find($setLog->exercise_log_id);
+                if ($exerciseLog) {
+                    $exerciseLog->recalculateTonnage();
+                }
+            }
+        };
+
+        static::saved($syncTonnage);
+        static::deleted($syncTonnage);
+    }
 }

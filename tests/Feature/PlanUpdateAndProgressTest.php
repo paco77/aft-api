@@ -356,9 +356,13 @@ class PlanUpdateAndProgressTest extends TestCase
         $this->assertSame(1, ExerciseLog::count());
         $this->assertSame(2, SetLog::count());
 
+        // 40*10 + 45*8 = 400 + 360 = 760 kg
+        $this->assertEquals(760.0, (float) ExerciseLog::first()->tonnage);
+
         $historyRes = $this->getJson('/api/workouts/history');
         $historyRes->assertOk();
         $historyData = $historyRes->json('data') ?? $historyRes->json();
         $this->assertCount(1, $historyData);
+        $this->assertEquals(760.0, (float) ($historyData[0]['exercise_logs'][0]['tonnage'] ?? 0));
     }
 }

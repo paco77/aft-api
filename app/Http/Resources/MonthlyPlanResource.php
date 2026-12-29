@@ -31,14 +31,23 @@ class MonthlyPlanResource extends JsonResource
             foreach ($daySessions as $index => $session) {
                 $exercises = [];
                 foreach ($session->exerciseLogs as $exLog) {
+                    $computedTonnage = round($exLog->setLogs->reduce(
+                        fn ($carry, $set) => $carry + ((float) ($set->weight ?? 0) * (float) ($set->reps ?? 0)),
+                        0.0
+                    ), 2);
+                    $tonnage = ($exLog->tonnage !== null && (float) $exLog->tonnage > 0)
+                        ? round((float) $exLog->tonnage, 2)
+                        : $computedTonnage;
+
                     $exercises[] = [
                         'exerciseId' => $exLog->planned_exercise_id,
+                        'tonnage' => $tonnage,
                         'setLogs' => $exLog->setLogs->map(function ($set) {
-                        return [
-                        'reps' => $set->reps,
-                        'weight' => $set->weight,
-                        ];
-                    }),
+                            return [
+                                'reps' => $set->reps,
+                                'weight' => $set->weight,
+                            ];
+                        }),
                     ];
                 }
                 $sessions[] = [

@@ -1321,7 +1321,17 @@
                                         </span>
                                         <p class="text-sm font-bold text-[#dfe2f0] truncate mt-1">{{ $qItem->title }}</p>
                                     </div>
-                                    <div class="flex items-center gap-1.5 shrink-0">
+                                    <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                                        <form action="{{ route('admin.users.send-questionnaire-alert', $user) }}" method="POST" class="inline">
+                                            @csrf
+                                            <input type="hidden" name="questionnaire_id" value="{{ $qItem->id }}">
+                                            <button type="submit"
+                                                class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition cursor-pointer inline-flex items-center gap-1"
+                                                title="Enviar alerta a la app del cliente">
+                                                <span class="material-symbols-outlined text-[14px]">notifications_active</span>
+                                                <span>Alerta App</span>
+                                            </button>
+                                        </form>
                                         <button type="button"
                                             onclick="navigator.clipboard.writeText('{{ $qLinks['url'] }}').then(() => alert('Enlace copiado para {{ addslashes($user->name) }}')).catch(() => prompt('Copia este enlace:', '{{ $qLinks['url'] }}'))"
                                             class="px-2.5 py-1.5 rounded-lg bg-[#262a34] hover:bg-[#353944] text-[#adc6ff] text-xs font-bold transition cursor-pointer">

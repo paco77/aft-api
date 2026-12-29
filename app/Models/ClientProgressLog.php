@@ -73,4 +73,9 @@ class ClientProgressLog extends Model
     {
         return $this->belongsTo(User::class, 'coach_id');
     }
+
+    public function questionnaireResponses()
+    {
+        return $this->hasMany(QuestionnaireResponse::class, 'client_progress_log_id');
+    }
 }

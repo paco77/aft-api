@@ -24,9 +24,16 @@
         <!-- Cabecera compacta + Barra de Progreso -->
         <div class="bg-slate-900/90 border border-white/10 rounded-2xl p-5 shadow-xl space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider {{ $questionnaire->type === 'review' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30' : 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/30' }}">
-                    {{ $questionnaire->type_label }}
-                </span>
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider {{ $questionnaire->type === 'review' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30' : 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/30' }}">
+                        {{ $questionnaire->type_label }}
+                    </span>
+                    @if(isset($period))
+                        <span class="px-3 py-1 rounded-full text-[11px] font-bold bg-white/10 text-white border border-white/15">
+                            Periodo: {{ $period['label'] }}
+                        </span>
+                    @endif
+                </div>
                 @if($questionnaire->coach)
                     <span class="text-xs text-slate-400">Coach: <strong class="text-slate-200">{{ $questionnaire->coach->name }}</strong></span>
                 @endif
@@ -39,9 +46,20 @@
                 </p>
             </div>
 
-            @if($previousSubmissionsCount > 0 && $questionnaire->type === 'onboarding')
-                <div class="bg-amber-500/10 border border-amber-400/30 text-amber-200 rounded-xl p-2.5 text-[11px]">
-                    Ya enviaste este cuestionario anteriormente ({{ $previousSubmissionsCount }} {{ $previousSubmissionsCount === 1 ? 'vez' : 'veces' }}). Si lo envías de nuevo se guardará una actualización.
+            @if(session('error'))
+                <div class="bg-rose-500/15 border border-rose-400/40 text-rose-200 rounded-xl p-3 text-xs font-semibold">
+                    {{ session('error') }}
+                </div>
+            @endif
+
+            @if(!empty($isClosed))
+                <div class="bg-amber-500/15 border border-amber-400/40 text-amber-200 rounded-xl p-4 text-xs space-y-1">
+                    <p class="font-extrabold text-sm text-amber-100">Evaluación de {{ $period['label'] ?? 'este periodo' }} cerrada</p>
+                    <p>Tu coach ya cerró este periodo de evaluación, por lo que tus respuestas quedaron guardadas en tu historial y ya no admiten modificaciones.</p>
+                </div>
+            @elseif(!empty($existingResponse))
+                <div class="bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 rounded-xl p-3 text-xs">
+                    <strong>Modo edición ({{ $period['label'] ?? 'periodo actual' }}):</strong> Ya enviaste tus respuestas para este periodo. Puedes actualizarlas mientras tu coach no cierre la evaluación.
                 </div>
             @endif
 
@@ -59,8 +77,10 @@
         </div>
 
         <!-- Formulario Slider -->
+        @if(empty($isClosed))
         <form id="public_questionnaire_form" action="{{ $submitUrl }}" method="POST" class="space-y-5">
             @csrf
+            <input type="hidden" name="period_key" value="{{ $period['period_key'] ?? now()->format('Y-m') }}">
 
             <div id="slides_wrapper" class="relative">
                 @foreach($questionnaire->questions as $idx => $q)
@@ -72,6 +92,9 @@
                             $sectionLabel = trim($m[1]);
                             $cleanQuestion = trim($m[2]);
                         }
+                        $prevAns = ($existingAnswersByQuestion ?? [])[$q->id] ?? null;
+                        $prevSelected = is_array($prevAns['selected_options'] ?? null) ? $prevAns['selected_options'] : [];
+                        $prevText = (string) ($prevAns['answer_text'] ?? '');
                     @endphp
                     <div class="question-slide {{ $idx === 0 ? 'block slide-enter' : 'hidden' }} bg-white text-slate-900 rounded-3xl shadow-2xl border border-slate-200 p-6 sm:p-8 space-y-5 min-h-[280px] flex flex-col justify-between"
                         data-slide-idx="{{ $idx }}">
@@ -97,8 +120,10 @@
                             @if($q->question_type === 'checkbox')
                                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                                     @foreach(($q->options ?? []) as $opt)
-                                        <label class="option-card flex items-center gap-3 p-3.5 rounded-2xl border-2 border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/40 cursor-pointer transition text-sm font-medium text-slate-800 select-none">
+                                        @php $isChecked = in_array($opt, $prevSelected, true); @endphp
+                                        <label class="option-card flex items-center gap-3 p-3.5 rounded-2xl border-2 {{ $isChecked ? 'border-indigo-500 bg-indigo-50/70' : 'border-slate-200' }} hover:border-indigo-400 hover:bg-indigo-50/40 cursor-pointer transition text-sm font-medium text-slate-800 select-none">
                                             <input type="checkbox" name="answers[{{ $q->id }}][]" value="{{ $opt }}"
+                                                {{ $isChecked ? 'checked' : '' }}
                                                 class="option-checkbox rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-5 h-5 shrink-0">
                                             <span>{{ $opt }}</span>
                                         </label>
@@ -108,7 +133,7 @@
                                 <div class="pt-1">
                                     <textarea name="answers[{{ $q->id }}]" rows="4"
                                         placeholder="Escribe tu respuesta aquí..."
-                                        class="w-full rounded-2xl border-2 border-slate-200 text-sm sm:text-base py-3 px-4 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 outline-none transition resize-none"></textarea>
+                                        class="w-full rounded-2xl border-2 border-slate-200 text-sm sm:text-base py-3 px-4 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 outline-none transition resize-none">{{ $prevText }}</textarea>
                                 </div>
                             @endif
                         </div>
@@ -135,11 +160,12 @@
 
                     <button type="submit" id="btn_submit_public"
                         class="hidden px-7 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-extrabold shadow-lg shadow-emerald-500/30 transition cursor-pointer inline-flex items-center justify-center gap-2">
-                        <span>Enviar Respuestas a mi Coach</span>
+                        <span>{{ !empty($existingResponse) ? 'Actualizar Respuestas' : 'Enviar Respuestas a mi Coach' }}</span>
                     </button>
                 </div>
             </div>
         </form>
+        @endif
     </div>
 
     <script>

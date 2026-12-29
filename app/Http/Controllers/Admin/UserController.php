@@ -23,7 +23,106 @@ class UserController extends Controller
             $query->where('role', 'client')->where('coach_id', auth()->id());
         }
         $users = $query->get();
-        return view('admin.users.index', compact('users'));
+
+        // Cuestionarios activos del coach (o todos si es admin) para enviar desde la tabla de usuarios
+        $qQuery = CoachQuestionnaire::where('is_active', true)->latest();
+        if (auth()->user()->role === 'coach') {
+            $qQuery->where('coach_id', auth()->id());
+        }
+        $activeQuestionnaires = $qQuery->get(['id', 'coach_id', 'title', 'type']);
+
+        $currentPeriodKey = now()->format('Y-m');
+        $questionnaireShareLinks = [];
+
+        foreach ($users as $u) {
+            if (!in_array($u->role, ['client', 'independiente'], true)) {
+                continue;
+            }
+            $phone = preg_replace('/[^0-9]/', '', (string) $u->phone);
+            $items = [];
+            foreach ($activeQuestionnaires as $q) {
+                if ($u->coach_id && (int) $q->coach_id !== (int) $u->coach_id) {
+                    continue;
+                }
+                $signedUrl = url(URL::signedRoute('questionnaires.public.show', [
+                    'questionnaire' => $q->id,
+                    'client' => $u->id,
+                    'period' => $currentPeriodKey,
+                ], absolute: false));
+                $waText = urlencode("Hola {$u->name}, por favor completa tu cuestionario \"{$q->title}\" desde este enlace: {$signedUrl}");
+                $items[] = [
+                    'id' => $q->id,
+                    'title' => $q->title,
+                    'type_label' => $q->type === CoachQuestionnaire::TYPE_REVIEW ? 'Revisión' : 'Base inicial',
+                    'url' => $signedUrl,
+                    'whatsapp_url' => $phone ? "https://wa.me/{$phone}?text={$waText}" : "https://wa.me/?text={$waText}",
+                ];
+            }
+            if (!empty($items)) {
+                $questionnaireShareLinks[$u->id] = [
+                    'client_name' => $u->name,
+                    'items' => $items,
+                ];
+            }
+        }
+
+        return view('admin.users.index', compact('users', 'questionnaireShareLinks', 'currentPeriodKey'));
+    }
+
+    /**
+     * Activa una alerta pendiente en la app móvil (y panel del cliente) para que conteste el cuestionario elegido.
+     */
+    public function sendQuestionnaireAlert(Request $request, User $user)
+    {
+        $authUser = auth()->user();
+        if ($authUser->role === 'coach' && (int) $user->coach_id !== (int) $authUser->id) {
+            abort(403, 'Solo puedes enviar alertas a tus propios clientes.');
+        }
+
+        $validated = $request->validate([
+            'questionnaire_id' => 'required|integer|exists:coach_questionnaires,id',
+        ]);
+
+        $questionnaire = CoachQuestionnaire::where('id', $validated['questionnaire_id'])
+            ->where('is_active', true)
+            ->firstOrFail();
+
+        if ($authUser->role === 'coach' && (int) $questionnaire->coach_id !== (int) $authUser->id) {
+            abort(403, 'No tienes permiso para enviar este cuestionario.');
+        }
+
+        // Si ya existe una alerta pendiente para el mismo cliente y cuestionario, actualizarla sin duplicar
+        $existingAlert = ClientProgressLog::where('client_id', $user->id)
+            ->where('review_questionnaire_id', $questionnaire->id)
+            ->where('request_review_questionnaire', true)
+            ->whereNull('review_questionnaire_completed_at')
+            ->latest('id')
+            ->first();
+
+        if ($existingAlert) {
+            $existingAlert->update([
+                'recorded_at' => $existingAlert->recorded_at ?: now(),
+                'updated_at' => now(),
+            ]);
+        } else {
+            ClientProgressLog::create([
+                'client_id' => $user->id,
+                'coach_id' => $user->coach_id ?: $authUser->id,
+                'recorded_at' => now(),
+                'comments' => "Cuestionario solicitado desde el panel: {$questionnaire->title}",
+                'request_review_questionnaire' => true,
+                'review_questionnaire_id' => $questionnaire->id,
+                'review_questionnaire_completed_at' => null,
+            ]);
+        }
+
+        $msg = "Alerta enviada a la app de {$user->name} para contestar \"{$questionnaire->title}\".";
+
+        if ($request->expectsJson()) {
+            return response()->json(['message' => $msg]);
+        }
+
+        return back()->with('success', $msg);
     }
 
     public function create()
@@ -115,13 +214,13 @@ class UserController extends Controller
 
         // Crear registro de progreso inicial si hay datos
         if (
-            $request->filled('weight') || 
-            $request->hasFile('front_photo') || 
-            $request->hasFile('side_photo') || 
+            $request->filled('weight') ||
+            $request->hasFile('front_photo') ||
+            $request->hasFile('side_photo') ||
             $request->hasFile('back_photo') ||
             $request->has('metrics')
         ) {
-            
+
             $measurements = null;
             if ($request->has('metrics') && is_array($request->metrics) && isset($request->metrics['keys']) && isset($request->metrics['values'])) {
                 $measurements = [];
@@ -176,7 +275,7 @@ class UserController extends Controller
                     $val = $rawAnswers[$question->id] ?? null;
                     if ($question->question_type === QuestionnaireQuestion::TYPE_CHECKBOX) {
                         $selected = is_array($val)
-                            ? array_values(array_filter(array_map('trim', $val), fn ($v) => $v !== ''))
+                            ? array_values(array_filter(array_map('trim', $val), fn($v) => $v !== ''))
                             : [];
                         $allowedOptions = is_array($question->options) ? $question->options : [];
                         $selected = array_values(array_intersect($selected, $allowedOptions));
@@ -217,7 +316,9 @@ class UserController extends Controller
             }
         }
 
-        $redirect = redirect()->route('admin.users.index')->with('success', $questionnaireSaved
+        $redirect = redirect()->route('admin.users.index')->with(
+            'success',
+            $questionnaireSaved
             ? 'Usuario creado y cuestionario base guardado correctamente.'
             : 'Usuario creado correctamente.'
         );
@@ -264,11 +365,11 @@ class UserController extends Controller
         $initialProgress = $progressLogs->last();
 
         // 2. Planes de Nutrición y Planes de Entrenamiento
-        $nutritionPlans = \App\Models\NutritionPlan::where(function($q) use ($user) {
+        $nutritionPlans = \App\Models\NutritionPlan::where(function ($q) use ($user) {
             $q->where('client_id', $user->id);
             if ($user->role === 'coach') {
-                $q->orWhere(function($sub) use ($user) {
-                    $sub->where('coach_id', $user->id)->where(function($s) use ($user) {
+                $q->orWhere(function ($sub) use ($user) {
+                    $sub->where('coach_id', $user->id)->where(function ($s) use ($user) {
                         $s->where('client_id', $user->id)->orWhereNull('client_id');
                     });
                 });
@@ -278,15 +379,15 @@ class UserController extends Controller
         $initialNutritionPlan = $nutritionPlans->last();
 
         $assignedPlans = \App\Models\MonthlyPlan::where(function ($q) use ($user) {
-                $q->where('assigned_client_id', $user->id);
-                if (in_array($user->role, ['coach', 'independiente'])) {
-                    $q->orWhere(function ($sub) use ($user) {
-                        $sub->where('user_id', $user->id)->where(function($s) use ($user) {
-                            $s->where('assigned_client_id', $user->id)->orWhereNull('assigned_client_id');
-                        });
+            $q->where('assigned_client_id', $user->id);
+            if (in_array($user->role, ['coach', 'independiente'])) {
+                $q->orWhere(function ($sub) use ($user) {
+                    $sub->where('user_id', $user->id)->where(function ($s) use ($user) {
+                        $s->where('assigned_client_id', $user->id)->orWhereNull('assigned_client_id');
                     });
-                }
-            })
+                });
+            }
+        })
             ->with('trainingDays')
             ->latest()
             ->get();
@@ -301,18 +402,38 @@ class UserController extends Controller
         // 4. Construir lista de meses disponibles para analizar (basado en registros reales + mes actual)
         $availableMonths = collect();
         $spanishMonths = [
-            1 => 'Enero', 2 => 'Febrero', 3 => 'Marzo', 4 => 'Abril',
-            5 => 'Mayo', 6 => 'Junio', 7 => 'Julio', 8 => 'Agosto',
-            9 => 'Septiembre', 10 => 'Octubre', 11 => 'Noviembre', 12 => 'Diciembre'
+            1 => 'Enero',
+            2 => 'Febrero',
+            3 => 'Marzo',
+            4 => 'Abril',
+            5 => 'Mayo',
+            6 => 'Junio',
+            7 => 'Julio',
+            8 => 'Agosto',
+            9 => 'Septiembre',
+            10 => 'Octubre',
+            11 => 'Noviembre',
+            12 => 'Diciembre'
         ];
         $spanishMonthsReverse = [
-            'enero' => 1, 'febrero' => 2, 'marzo' => 3, 'abril' => 4,
-            'mayo' => 5, 'junio' => 6, 'julio' => 7, 'agosto' => 8,
-            'septiembre' => 9, 'setiembre' => 9, 'octubre' => 10, 'noviembre' => 11, 'diciembre' => 12
+            'enero' => 1,
+            'febrero' => 2,
+            'marzo' => 3,
+            'abril' => 4,
+            'mayo' => 5,
+            'junio' => 6,
+            'julio' => 7,
+            'agosto' => 8,
+            'septiembre' => 9,
+            'setiembre' => 9,
+            'octubre' => 10,
+            'noviembre' => 11,
+            'diciembre' => 12
         ];
 
         $addMonthKey = function ($carbonDate) use (&$availableMonths, $spanishMonths) {
-            if (!$carbonDate) return;
+            if (!$carbonDate)
+                return;
             $key = $carbonDate->format('Y-m');
             if (!$availableMonths->has($key)) {
                 $mNum = (int) $carbonDate->format('n');
@@ -377,13 +498,15 @@ class UserController extends Controller
         $initialBmi = ($heightM > 0 && $initialWeight > 0) ? round($initialWeight / ($heightM * $heightM), 1) : 0;
 
         $extractMetric = function ($log, array $keywords) {
-            if (!$log || !is_array($log->measurements)) return null;
+            if (!$log || !is_array($log->measurements))
+                return null;
             foreach ($log->measurements as $k => $v) {
                 $keyLower = mb_strtolower($k, 'UTF-8');
                 foreach ($keywords as $kw) {
                     if (str_contains($keyLower, $kw)) {
                         $num = (float) preg_replace('/[^0-9.]/', '', str_replace(',', '.', (string) $v));
-                        if ($num > 0) return $num;
+                        if ($num > 0)
+                            return $num;
                     }
                 }
             }
@@ -418,8 +541,10 @@ class UserController extends Controller
 
         // Registro inmediato anterior al mes seleccionado para comparar deltas y fotos
         $previousProgress = $progressLogs->filter(function ($log) use ($selectedDateStart, $selectedProgress) {
-            if (!$log->recorded_at) return false;
-            if ($selectedProgress && $log->id === $selectedProgress->id) return false;
+            if (!$log->recorded_at)
+                return false;
+            if ($selectedProgress && $log->id === $selectedProgress->id)
+                return false;
             return \Carbon\Carbon::parse($log->recorded_at)->lt($selectedDateStart);
         })->first();
 
@@ -508,7 +633,8 @@ class UserController extends Controller
         // Si no se especificó plan_id explícito o no se encontró, seleccionar el plan correspondiente al mes actual o el más reciente
         if (!$selectedPlan && $selectedPlanId !== 'free') {
             $selectedPlan = $assignedPlans->first(function ($p) use ($selectedMonthObj, $spanishMonthsReverse) {
-                if (!$selectedMonthObj) return false;
+                if (!$selectedMonthObj)
+                    return false;
                 $mLower = mb_strtolower(trim((string) $p->month), 'UTF-8');
                 $mNum = $spanishMonthsReverse[$mLower] ?? (is_numeric($p->month) ? (int) $p->month : null);
                 return $mNum === $selectedMonthObj['month'] && (int) $p->year === $selectedMonthObj['year'];
@@ -847,8 +973,8 @@ class UserController extends Controller
 
         // Si subieron nuevas fotos o agregaron métricas, creamos un nuevo registro de progreso
         if (
-            $request->hasFile('front_photo') || 
-            $request->hasFile('side_photo') || 
+            $request->hasFile('front_photo') ||
+            $request->hasFile('side_photo') ||
             $request->hasFile('back_photo') ||
             $request->has('metrics')
         ) {
@@ -897,9 +1023,24 @@ class UserController extends Controller
             abort(403, 'No tienes permiso para ver el progreso de este usuario.');
         }
 
-        $progressLogs = $user->progressLogs()->latest('recorded_at')->get();
+        $progressLogs = $user->progressLogs()
+            ->with([
+                'reviewQuestionnaire:id,title,type',
+                'questionnaireResponses.questionnaire:id,title,type',
+                'questionnaireResponses.nutritionPlan:id,name',
+            ])
+            ->latest('recorded_at')
+            ->latest('id')
+            ->get();
 
-        return view('admin.users.progress', compact('user', 'progressLogs'));
+        // Respaldo por periodo (YYYY-MM) para evaluaciones cuyo cuestionario se contestó en el mismo mes sin client_progress_log_id directo
+        $responsesByPeriod = QuestionnaireResponse::with(['questionnaire:id,title,type', 'nutritionPlan:id,name'])
+            ->where('client_id', $user->id)
+            ->orderByDesc('submitted_at')
+            ->get()
+            ->groupBy(fn ($r) => $r->period_key ?: ($r->submitted_at ?? $r->created_at)?->format('Y-m'));
+
+        return view('admin.users.progress', compact('user', 'progressLogs', 'responsesByPeriod'));
     }
 
     public function nutritionPlans(User $user)
@@ -909,11 +1050,11 @@ class UserController extends Controller
         }
 
         // Utilizar la relación de NutritionPlan donde el usuario es el cliente o planes personales del coach
-        $nutritionPlans = \App\Models\NutritionPlan::where(function($q) use ($user) {
+        $nutritionPlans = \App\Models\NutritionPlan::where(function ($q) use ($user) {
             $q->where('client_id', $user->id);
             if ($user->role === 'coach') {
-                $q->orWhere(function($sub) use ($user) {
-                    $sub->where('coach_id', $user->id)->where(function($s) use ($user) {
+                $q->orWhere(function ($sub) use ($user) {
+                    $sub->where('coach_id', $user->id)->where(function ($s) use ($user) {
                         $s->where('client_id', $user->id)->orWhereNull('client_id');
                     });
                 });
@@ -922,9 +1063,9 @@ class UserController extends Controller
 
         $clientQuery = User::where('role', 'client');
         if (auth()->user()->role === 'coach') {
-            $clientQuery->where(function($q) {
+            $clientQuery->where(function ($q) {
                 $q->where('coach_id', auth()->id())
-                  ->orWhereNull('coach_id');
+                    ->orWhereNull('coach_id');
             });
         }
         $clients = $clientQuery->orderBy('name')->get();
@@ -941,25 +1082,25 @@ class UserController extends Controller
             abort(403, 'No tienes permiso para ver los planes de este usuario.');
         }
 
-        $plans = \App\Models\MonthlyPlan::where(function($q) use ($user) {
-                $q->where('assigned_client_id', $user->id);
-                if (in_array($user->role, ['coach', 'independiente'])) {
-                    $q->orWhere(function($sub) use ($user) {
-                        $sub->where('user_id', $user->id)->where(function($s) use ($user) {
-                            $s->where('assigned_client_id', $user->id)->orWhereNull('assigned_client_id');
-                        });
+        $plans = \App\Models\MonthlyPlan::where(function ($q) use ($user) {
+            $q->where('assigned_client_id', $user->id);
+            if (in_array($user->role, ['coach', 'independiente'])) {
+                $q->orWhere(function ($sub) use ($user) {
+                    $sub->where('user_id', $user->id)->where(function ($s) use ($user) {
+                        $s->where('assigned_client_id', $user->id)->orWhereNull('assigned_client_id');
                     });
-                }
-            })
+                });
+            }
+        })
             ->with(['user', 'assignedClient', 'trainingDays.plannedExercises.exercise.muscleGroup'])
             ->latest()
             ->get();
 
         $clientQuery = User::where('role', 'client');
         if (auth()->user()->role === 'coach') {
-            $clientQuery->where(function($q) {
+            $clientQuery->where(function ($q) {
                 $q->where('coach_id', auth()->id())
-                  ->orWhereNull('coach_id');
+                    ->orWhereNull('coach_id');
             });
         }
         $clients = $clientQuery->orderBy('name')->get();
@@ -1004,9 +1145,12 @@ class UserController extends Controller
         ]);
 
         $logUpdates = [];
-        if (array_key_exists('weight', $validated)) $logUpdates['weight'] = $validated['weight'];
-        if (array_key_exists('comments', $validated)) $logUpdates['comments'] = $validated['comments'];
-        if (array_key_exists('recorded_at', $validated)) $logUpdates['recorded_at'] = $validated['recorded_at'];
+        if (array_key_exists('weight', $validated))
+            $logUpdates['weight'] = $validated['weight'];
+        if (array_key_exists('comments', $validated))
+            $logUpdates['comments'] = $validated['comments'];
+        if (array_key_exists('recorded_at', $validated))
+            $logUpdates['recorded_at'] = $validated['recorded_at'];
 
         if ($request->has('measurements') && is_array($request->measurements) && isset($request->measurements['keys']) && isset($request->measurements['values'])) {
             $measurements = [];

@@ -2,16 +2,21 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\ClientProgressLog;
 use App\Models\CoachQuestionnaire;
 use App\Models\QuestionnaireQuestion;
 use App\Models\QuestionnaireResponse;
 use App\Models\User;
+use App\Services\QuestionnaireEvaluationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\URL;
+use InvalidArgumentException;
 
 class PublicQuestionnaireController extends Controller
 {
+    public function __construct(
+        protected QuestionnaireEvaluationService $evaluationService
+    ) {}
+
     public function show(Request $request, CoachQuestionnaire $questionnaire, User $client)
     {
         if (!$questionnaire->is_active) {
@@ -24,6 +29,32 @@ class PublicQuestionnaireController extends Controller
 
         $questionnaire->load(['coach', 'questions']);
 
+        $period = $this->evaluationService->resolvePeriod($request->query('period'));
+        $existingResponse = $this->evaluationService->findForPeriod($questionnaire, $client->id, $period['period_key']);
+        $isClosed = (bool) ($existingResponse?->is_closed ?? false);
+
+        // Pre-cargar respuestas existentes si el periodo sigue abierto (por ID o por texto como respaldo)
+        $existingAnswersByQuestion = [];
+        if ($existingResponse && is_array($existingResponse->answers)) {
+            $byText = [];
+            foreach ($existingResponse->answers as $ans) {
+                if (!empty($ans['question_id'])) {
+                    $existingAnswersByQuestion[(int) $ans['question_id']] = $ans;
+                }
+                if (!empty($ans['question_text'])) {
+                    $byText[mb_strtolower(trim((string) $ans['question_text']))] = $ans;
+                }
+            }
+            foreach ($questionnaire->questions as $q) {
+                if (!isset($existingAnswersByQuestion[$q->id])) {
+                    $key = mb_strtolower(trim((string) $q->question_text));
+                    if (isset($byText[$key])) {
+                        $existingAnswersByQuestion[$q->id] = $byText[$key];
+                    }
+                }
+            }
+        }
+
         $previousSubmissionsCount = QuestionnaireResponse::where('coach_questionnaire_id', $questionnaire->id)
             ->where('client_id', $client->id)
             ->count();
@@ -31,13 +62,18 @@ class PublicQuestionnaireController extends Controller
         $submitUrl = URL::signedRoute('questionnaires.public.submit', [
             'questionnaire' => $questionnaire->id,
             'client' => $client->id,
+            'period' => $period['period_key'],
         ], absolute: false);
 
         return view('questionnaires.public_form', compact(
             'questionnaire',
             'client',
             'submitUrl',
-            'previousSubmissionsCount'
+            'previousSubmissionsCount',
+            'period',
+            'existingResponse',
+            'existingAnswersByQuestion',
+            'isClosed'
         ));
     }
 
@@ -53,6 +89,7 @@ class PublicQuestionnaireController extends Controller
 
         $questionnaire->load(['coach', 'questions']);
 
+        $periodKey = $request->input('period_key') ?: $request->query('period');
         $rawAnswers = $request->input('answers', []);
         $structuredAnswers = [];
 
@@ -86,30 +123,28 @@ class PublicQuestionnaireController extends Controller
             }
         }
 
-        $response = QuestionnaireResponse::create([
-            'coach_questionnaire_id' => $questionnaire->id,
-            'client_id' => $client->id,
-            'answers' => $structuredAnswers,
-            'submitted_at' => now(),
-        ]);
-
-        // Marcar alerta de revisión como completada si estaba pendiente para este cliente
-        $pendingLog = ClientProgressLog::where('client_id', $client->id)
-            ->where('request_review_questionnaire', true)
-            ->whereNull('review_questionnaire_completed_at')
-            ->where(function ($q) use ($questionnaire) {
-                $q->where('review_questionnaire_id', $questionnaire->id)
-                  ->orWhereNull('review_questionnaire_id');
-            })
-            ->latest('recorded_at')
-            ->latest('id')
-            ->first();
-
-        if ($pendingLog && ($questionnaire->type === CoachQuestionnaire::TYPE_REVIEW || (int) $pendingLog->review_questionnaire_id === (int) $questionnaire->id)) {
-            $pendingLog->update(['review_questionnaire_completed_at' => now()]);
-            $response->update(['client_progress_log_id' => $pendingLog->id]);
+        try {
+            $saved = $this->evaluationService->saveForPeriod(
+                $questionnaire,
+                $client,
+                $structuredAnswers,
+                $periodKey
+            );
+        } catch (InvalidArgumentException $e) {
+            return redirect()
+                ->to(URL::signedRoute('questionnaires.public.show', [
+                    'questionnaire' => $questionnaire->id,
+                    'client' => $client->id,
+                    'period' => $periodKey ?: now()->format('Y-m'),
+                ], absolute: false))
+                ->with('error', $e->getMessage());
         }
 
-        return view('questionnaires.public_thanks', compact('questionnaire', 'client'));
+        return view('questionnaires.public_thanks', [
+            'questionnaire' => $questionnaire,
+            'client' => $client,
+            'period' => $saved['period'],
+            'wasUpdated' => $saved['was_updated'],
+        ]);
     }
 }

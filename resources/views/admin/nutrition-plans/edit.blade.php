@@ -900,6 +900,27 @@
                             <!-- Lista de alimentos de la opción activa -->
                             ${foodsHtml}
 
+                            <!-- Totales de Macros del Tiempo de Comida -->
+                            <div class="mt-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs" data-meal-totals-bar="${mealIndex}">
+                                <span class="font-bold text-slate-600 uppercase tracking-wider text-[11px]">
+                                    Total ${meal.name ? meal.name : 'Tiempo ' + (mealIndex + 1)} (Opción ${activeOpt})
+                                </span>
+                                <div class="flex flex-wrap items-center gap-2 font-bold">
+                                    <span class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px]" data-meal-total-cals>
+                                        ${(activeOpt === 2 ? cals2 : cals1).toFixed(0)} kcal
+                                    </span>
+                                    <span class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200/80 text-[11px]" data-meal-total-prot>
+                                        Proteína: ${(activeOpt === 2 ? prot2 : prot1).toFixed(1)} g
+                                    </span>
+                                    <span class="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 border border-amber-200/80 text-[11px]" data-meal-total-carbs>
+                                        Carbos: ${(activeOpt === 2 ? carbs2 : carbs1).toFixed(1)} g
+                                    </span>
+                                    <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[11px]" data-meal-total-fat>
+                                        Grasas: ${(activeOpt === 2 ? fat2 : fat1).toFixed(1)} g
+                                    </span>
+                                </div>
+                            </div>
+
                             <!-- Comparador de equivalencia (Opción 1 vs Opción 2 con regla del 10%) -->
                             ${comparisonHtml}
                         </div>`;
@@ -1454,6 +1475,26 @@
                             if (protEl) protEl.textContent = `P: ${food.protein.toFixed(1)}g`;
                             if (carbsEl) carbsEl.textContent = `C: ${food.carbs.toFixed(1)}g`;
                             if (fatEl) fatEl.textContent = `G: ${food.fat.toFixed(1)}g`;
+                        }
+
+                        // Actualizar barra inferior de totales del tiempo de comida en tiempo real
+                        const totalsBar = document.querySelector(`[data-meal-totals-bar="${mIdx}"]`);
+                        if (totalsBar && Array.isArray(targetFoods)) {
+                            let mKcal = 0, mProt = 0, mCarbs = 0, mFat = 0;
+                            targetFoods.forEach(item => {
+                                mKcal += parseFloat(item.calories) || 0;
+                                mProt += parseFloat(item.protein) || 0;
+                                mCarbs += parseFloat(item.carbs) || 0;
+                                mFat += parseFloat(item.fat) || 0;
+                            });
+                            const elK = totalsBar.querySelector('[data-meal-total-cals]');
+                            const elP = totalsBar.querySelector('[data-meal-total-prot]');
+                            const elC = totalsBar.querySelector('[data-meal-total-carbs]');
+                            const elF = totalsBar.querySelector('[data-meal-total-fat]');
+                            if (elK) elK.textContent = `${mKcal.toFixed(0)} kcal`;
+                            if (elP) elP.textContent = `Proteína: ${mProt.toFixed(1)} g`;
+                            if (elC) elC.textContent = `Carbos: ${mCarbs.toFixed(1)} g`;
+                            if (elF) elF.textContent = `Grasas: ${mFat.toFixed(1)} g`;
                         }
 
                         updateMealsData();

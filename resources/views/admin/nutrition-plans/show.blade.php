@@ -338,6 +338,15 @@
                                         </li>
                                     @endforeach
                                 </ul>
+                                <div class="px-6 py-3 bg-slate-50 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                    <span class="font-bold text-slate-600 uppercase tracking-wider text-[11px]">Total {{ $meal->name }}</span>
+                                    <div class="flex flex-wrap items-center gap-2 font-bold">
+                                        <span class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px]">{{ round($totals1['calories']) }} kcal</span>
+                                        <span class="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200/80 text-[11px]">Proteína: {{ round($totals1['protein'], 1) }} g</span>
+                                        <span class="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 border border-amber-200/80 text-[11px]">Carbos: {{ round($totals1['carbs'], 1) }} g</span>
+                                        <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[11px]">Grasas: {{ round($totals1['fat'], 1) }} g</span>
+                                    </div>
+                                </div>
                             @else
                                 <div class="px-6 py-8 text-center text-gray-500">
                                     <p>No hay alimentos registrados para esta comida.</p>

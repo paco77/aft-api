@@ -8,6 +8,7 @@ use App\Models\CoachQuestionnaire;
 use App\Models\QuestionnaireQuestion;
 use App\Models\QuestionnaireResponse;
 use App\Models\User;
+use App\Services\QuestionnaireEvaluationService;
 use App\Services\QuestionnairePdfParser;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -92,11 +93,18 @@ class QuestionnaireController extends Controller
             ->with('success', 'Cuestionario creado correctamente.');
     }
 
-    public function show(CoachQuestionnaire $questionnaire)
+    public function show(Request $request, CoachQuestionnaire $questionnaire, QuestionnaireEvaluationService $evaluationService)
     {
         $this->authorizeAccess($questionnaire);
 
-        $questionnaire->load(['coach', 'questions', 'responses.client']);
+        $questionnaire->load([
+            'coach',
+            'questions',
+            'responses' => fn ($q) => $q->with(['client', 'nutritionPlan:id,name,total_calories,target_calories', 'progressLog'])
+                ->orderByDesc('period_year')
+                ->orderByDesc('period_month')
+                ->orderByDesc('submitted_at'),
+        ]);
 
         $clientQuery = User::where('role', 'client')->orderBy('name');
         if (auth()->user()->role === 'coach') {
@@ -104,11 +112,15 @@ class QuestionnaireController extends Controller
         }
         $clients = $clientQuery->get();
 
+        $currentPeriodKey = now()->format('Y-m');
+        $selectedPeriodFilter = $request->query('period_filter');
+
         $clientShareLinks = [];
         foreach ($clients as $client) {
             $url = url(URL::signedRoute('questionnaires.public.show', [
                 'questionnaire' => $questionnaire->id,
                 'client' => $client->id,
+                'period' => $currentPeriodKey,
             ], absolute: false));
             $phone = preg_replace('/[^0-9]/', '', (string) $client->phone);
             $waText = urlencode("Hola {$client->name}, por favor completa tu cuestionario \"{$questionnaire->title}\" desde este enlace: {$url}");
@@ -119,7 +131,38 @@ class QuestionnaireController extends Controller
             ];
         }
 
-        return view('admin.questionnaires.show', compact('questionnaire', 'clients', 'clientShareLinks'));
+        // Tendencias del cliente seleccionado (o el primero con respuestas)
+        $trendClientId = $request->filled('trend_client_id')
+            ? (int) $request->query('trend_client_id')
+            : ($questionnaire->responses->first()?->client_id);
+
+        $trendClient = $trendClientId ? $clients->firstWhere('id', $trendClientId) : null;
+        $clientTrends = $trendClient
+            ? $evaluationService->buildClientTrends($trendClient, auth()->user()->role === 'coach' ? auth()->id() : null)
+            : null;
+
+        // Periodos disponibles en las respuestas de este cuestionario para filtrado
+        $availablePeriods = $questionnaire->responses
+            ->map(fn ($r) => ['key' => $r->period_key, 'label' => $r->period_label])
+            ->filter(fn ($p) => !empty($p['key']))
+            ->unique('key')
+            ->values();
+
+        $filteredResponses = $selectedPeriodFilter
+            ? $questionnaire->responses->where('period_key', $selectedPeriodFilter)->values()
+            : $questionnaire->responses;
+
+        return view('admin.questionnaires.show', compact(
+            'questionnaire',
+            'clients',
+            'clientShareLinks',
+            'currentPeriodKey',
+            'selectedPeriodFilter',
+            'availablePeriods',
+            'filteredResponses',
+            'trendClient',
+            'clientTrends'
+        ));
     }
 
     public function edit(CoachQuestionnaire $questionnaire)
@@ -277,9 +320,9 @@ class QuestionnaireController extends Controller
     }
 
     /**
-     * Permite al coach registrar una respuesta para un cliente desde el panel.
+     * Permite al coach registrar o actualizar una respuesta para un cliente en un periodo específico.
      */
-    public function storeResponse(Request $request, CoachQuestionnaire $questionnaire)
+    public function storeResponse(Request $request, CoachQuestionnaire $questionnaire, QuestionnaireEvaluationService $evaluationService)
     {
         $this->authorizeAccess($questionnaire);
 
@@ -287,7 +330,10 @@ class QuestionnaireController extends Controller
 
         $validated = $request->validate([
             'client_id' => 'required|integer|exists:users,id',
+            'period_key' => ['nullable', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
             'answers' => 'nullable|array',
+            'metrics' => 'nullable|array',
+            'metrics.*' => 'nullable|numeric|min:1|max:10',
         ]);
 
         $client = User::findOrFail($validated['client_id']);
@@ -338,32 +384,48 @@ class QuestionnaireController extends Controller
             }
         }
 
-        $response = QuestionnaireResponse::create([
-            'coach_questionnaire_id' => $questionnaire->id,
-            'client_id' => $client->id,
-            'answers' => $structuredAnswers,
-            'submitted_at' => now(),
-        ]);
-
-        $pendingLog = ClientProgressLog::where('client_id', $client->id)
-            ->where('request_review_questionnaire', true)
-            ->whereNull('review_questionnaire_completed_at')
-            ->where(function ($q) use ($questionnaire) {
-                $q->where('review_questionnaire_id', $questionnaire->id)
-                  ->orWhereNull('review_questionnaire_id');
-            })
-            ->latest('recorded_at')
-            ->latest('id')
-            ->first();
-
-        if ($pendingLog && ($questionnaire->type === CoachQuestionnaire::TYPE_REVIEW || (int) $pendingLog->review_questionnaire_id === (int) $questionnaire->id)) {
-            $pendingLog->update(['review_questionnaire_completed_at' => now()]);
-            $response->update(['client_progress_log_id' => $pendingLog->id]);
+        try {
+            $saved = $evaluationService->saveForPeriod(
+                $questionnaire,
+                $client,
+                $structuredAnswers,
+                $validated['period_key'] ?? null,
+                null,
+                $validated['metrics'] ?? []
+            );
+        } catch (\InvalidArgumentException $e) {
+            return back()->withErrors(['period_key' => $e->getMessage()])->withInput();
         }
 
+        $verb = $saved['was_updated'] ? 'actualizadas' : 'guardadas';
+
         return redirect()
-            ->route('admin.questionnaires.show', $questionnaire)
-            ->with('success', "Respuestas de {$client->name} guardadas correctamente.");
+            ->route('admin.questionnaires.show', ['questionnaire' => $questionnaire->id, 'trend_client_id' => $client->id])
+            ->with('success', "Respuestas de {$client->name} ({$saved['period']['label']}) {$verb} correctamente.");
+    }
+
+    /**
+     * Cierra o reabre una evaluación de un periodo específico (al cerrarla el cliente ya no puede editarla).
+     */
+    public function toggleResponseClose(CoachQuestionnaire $questionnaire, QuestionnaireResponse $response)
+    {
+        $this->authorizeAccess($questionnaire);
+
+        if ((int) $response->coach_questionnaire_id !== (int) $questionnaire->id) {
+            abort(404);
+        }
+
+        $nowClosed = !$response->is_closed;
+        $response->update([
+            'is_closed' => $nowClosed,
+            'closed_at' => $nowClosed ? now() : null,
+        ]);
+
+        $msg = $nowClosed
+            ? "Evaluación de {$response->period_label} cerrada (bloqueada para edición)."
+            : "Evaluación de {$response->period_label} reabierta (el cliente puede editarla nuevamente).";
+
+        return back()->with('success', $msg);
     }
 
     private function validateQuestionnairePayload(Request $request): array
@@ -380,6 +442,7 @@ class QuestionnaireController extends Controller
             'type' => ['required', Rule::in([CoachQuestionnaire::TYPE_ONBOARDING, CoachQuestionnaire::TYPE_REVIEW])],
             'is_active' => 'nullable|boolean',
             'questions' => 'required|array|min:1',
+            'questions.*.id' => 'nullable|integer',
             'questions.*.question_text' => 'required|string|max:1000',
             'questions.*.question_type' => ['required', Rule::in([QuestionnaireQuestion::TYPE_OPEN, QuestionnaireQuestion::TYPE_CHECKBOX])],
             'questions.*.is_required' => 'nullable|boolean',
@@ -415,18 +478,36 @@ class QuestionnaireController extends Controller
         return $validated;
     }
 
+    /**
+     * Sincroniza preguntas actualizando las existentes en sitio (conservando su ID)
+     * para mantener intactas las respuestas históricas y abiertas ya contestadas.
+     */
     private function syncQuestions(CoachQuestionnaire $questionnaire, array $questions): void
     {
-        $questionnaire->questions()->delete();
+        $existingById = $questionnaire->questions()->get()->keyBy('id');
+        $keptIds = [];
 
         foreach (array_values($questions) as $index => $qData) {
-            $questionnaire->questions()->create([
+            $payload = [
                 'question_text' => trim($qData['question_text']),
                 'question_type' => $qData['question_type'],
                 'options' => $qData['question_type'] === QuestionnaireQuestion::TYPE_CHECKBOX ? $qData['options'] : null,
                 'is_required' => (bool) ($qData['is_required'] ?? true),
                 'sort_order' => $index,
-            ]);
+            ];
+
+            $incomingId = !empty($qData['id']) ? (int) $qData['id'] : null;
+
+            if ($incomingId && $existingById->has($incomingId)) {
+                $existingById->get($incomingId)->update($payload);
+                $keptIds[] = $incomingId;
+            } else {
+                $created = $questionnaire->questions()->create($payload);
+                $keptIds[] = $created->id;
+            }
         }
+
+        // Eliminar únicamente las preguntas que el coach quitó explícitamente
+        $questionnaire->questions()->whereNotIn('id', $keptIds)->delete();
     }
 }

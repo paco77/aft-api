@@ -35,6 +35,7 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
 
     // Rutas para Usuarios
     Route::patch('users/{user}/toggle-status', [\App\Http\Controllers\Admin\UserController::class, 'toggleStatus'])->name('users.toggle-status');
+    Route::post('users/{user}/send-questionnaire-alert', [\App\Http\Controllers\Admin\UserController::class, 'sendQuestionnaireAlert'])->name('users.send-questionnaire-alert');
     Route::resource('users', \App\Http\Controllers\Admin\UserController::class);
 
     // Rutas para Ejercicios
@@ -86,6 +87,7 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::post('questionnaires/import-pdf', [\App\Http\Controllers\Admin\QuestionnaireController::class, 'importPdf'])->name('questionnaires.import-pdf');
     Route::patch('questionnaires/{questionnaire}/toggle-active', [\App\Http\Controllers\Admin\QuestionnaireController::class, 'toggleActive'])->name('questionnaires.toggle-active');
     Route::post('questionnaires/{questionnaire}/responses', [\App\Http\Controllers\Admin\QuestionnaireController::class, 'storeResponse'])->name('questionnaires.responses.store');
+    Route::patch('questionnaires/{questionnaire}/responses/{response}/toggle-close', [\App\Http\Controllers\Admin\QuestionnaireController::class, 'toggleResponseClose'])->name('questionnaires.responses.toggle-close');
     Route::resource('questionnaires', \App\Http\Controllers\Admin\QuestionnaireController::class);
 
     // Rutas para Entrenamientos y Progreso

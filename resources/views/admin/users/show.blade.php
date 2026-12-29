@@ -575,16 +575,22 @@
                     @php
                         // Construir puntos del gráfico con los logs reales ordenados cronológicamente
                         $chronologicalLogs = $progressLogs->reverse()->values();
-                        if ($chronologicalLogs->isEmpty() && $initialWeight > 0) {
-                            $chartWeights = [$initialWeight, $initialWeight];
+                        if ($chronologicalLogs->isEmpty()) {
+                            $fallbackW = (float) ($initialWeight > 0 ? $initialWeight : 70);
+                            $chartWeights = [$fallbackW, $fallbackW];
                             $chartLabels = ['Inicio', 'Actual'];
                         } elseif ($chronologicalLogs->count() === 1) {
                             $wOnly = (float) ($chronologicalLogs->first()->weight ?: $initialWeight ?: 70);
-                            $chartWeights = [$initialWeight ?: $wOnly, $wOnly];
+                            $chartWeights = [$initialWeight > 0 ? (float) $initialWeight : $wOnly, $wOnly];
                             $chartLabels = ['Registro Inicial', \Carbon\Carbon::parse($chronologicalLogs->first()->recorded_at)->format('d/m/Y')];
                         } else {
                             $chartWeights = $chronologicalLogs->take(8)->map(fn($l) => (float)($l->weight ?: $initialWeight ?: 70))->toArray();
                             $chartLabels = $chronologicalLogs->take(8)->map(fn($l) => \Carbon\Carbon::parse($l->recorded_at)->format('d M'))->toArray();
+                        }
+
+                        if (empty($chartWeights)) {
+                            $chartWeights = [70.0, 70.0];
+                            $chartLabels = ['Inicio', 'Actual'];
                         }
 
                         $minW = min($chartWeights) - 2;

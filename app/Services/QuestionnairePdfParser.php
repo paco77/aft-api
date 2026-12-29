@@ -8,6 +8,11 @@ use Smalot\PdfParser\Parser;
 class QuestionnairePdfParser
 {
     /**
+     * Símbolos frecuentes de viñetas/checkbox en PDFs (incluyendo glifos PUA de Word/Wingdings/Symbol).
+     */
+    private const CHECKBOX_TOKENS = '☐|□|■|▢|▣|◯|○|●|◉|◎|▪|▫|◦|•|‣|⁃|✓|✔|✕|✗|➤|➢|►|▸|·|[\x{F000}-\x{F0FF}]|\[\s?\]|\(\s?\)';
+
+    /**
      * Extrae texto de un archivo PDF y lo convierte en preguntas estructuradas (abiertas y checkbox).
      *
      * @return array<int, array{question_text: string, question_type: string, is_required: bool, options: array<int, string>}>
@@ -34,7 +39,7 @@ class QuestionnairePdfParser
         $lines = [];
         foreach ($rawLines as $raw) {
             // Reemplazar múltiples espacios o tabs por un espacio
-            $clean = trim(preg_replace('/[\t ]+/', ' ', $raw));
+            $clean = trim(preg_replace('/[\t ]+/u', ' ', $raw));
             if ($clean === '') {
                 continue;
             }
@@ -52,16 +57,21 @@ class QuestionnairePdfParser
         $questions = [];
         $currentSection = null;
         $currentQuestionIdx = null;
+        $totalLines = count($lines);
 
-        foreach ($lines as $i => $line) {
-            // 1. Detectar si la línea contiene opciones múltiples en horizontal tipo "☐ Sí ☐ No" o "[ ] Sí [ ] No"
-            if (preg_match_all('/(?:☐|□|◯|○|\[\s?\]|\(\s?\))\s*([^☐□◯○\[\(\n]+)/u', $line, $inlineMatches) && count($inlineMatches[1]) >= 2) {
+        for ($i = 0; $i < $totalLines; $i++) {
+            $line = $lines[$i];
+            $nextLine = $lines[$i + 1] ?? '';
+
+            // 1. Opciones múltiples en horizontal con checkboxes/viñetas: "☐ Sí ☐ No", "[ ] Sí [ ] No", "• Baja • Media • Alta"
+            if (preg_match_all('/(?:' . self::CHECKBOX_TOKENS . ')\s*([^☐□■▢▣◯○●◉◎▪▫◦•‣⁃✓✔✕✗➤➢►▸·\x{F000}-\x{F0FF}\[\(\n]+)/u', $line, $inlineMatches) && count($inlineMatches[1]) >= 2) {
                 $inlineOpts = array_values(array_filter(array_map(fn ($o) => $this->cleanOption($o), $inlineMatches[1])));
-                // Verificar si antes del primer checkbox había texto de pregunta
-                $beforeBox = trim(preg_replace('/(?:☐|□|◯|○|\[\s?\]|\(\s?\)).*$/u', '', $line));
+                $beforeBox = trim(preg_replace('/(?:' . self::CHECKBOX_TOKENS . ').*$/u', '', $line));
+                $beforeBox = $this->stripQuestionNumberPrefix($beforeBox);
+
                 if ($beforeBox !== '' && mb_strlen($beforeBox) >= 4) {
                     $questions[] = [
-                        'question_text' => $this->formatQuestionText($beforeBox, $currentSection),
+                        'question_text' => $this->formatQuestionText($this->cleanQuestion($beforeBox), $currentSection),
                         'question_type' => QuestionnaireQuestion::TYPE_CHECKBOX,
                         'is_required' => true,
                         'options' => $inlineOpts,
@@ -77,8 +87,21 @@ class QuestionnairePdfParser
                 continue;
             }
 
-            // 2. Detectar si es una opción con viñeta o checkbox individual: "- Opción", "• Opción", "☐ Opción", "[ ] Opción"
-            if (preg_match('/^(?:[-•●▪◦*–—]|☐|□|◯|○|\[\s?\]|\(\s?\))\s+(.+)$/u', $line, $optMatch)) {
+            // 2. Opciones en horizontal separadas por "/" o "|" en su propia línea (ej: "Sí / No", "Bajo / Moderado / Alto")
+            if ($currentQuestionIdx !== null && $this->looksLikeSeparatedOptionsLine($line)) {
+                $sepOpts = $this->extractSeparatedOptions($line);
+                if (count($sepOpts) >= 2) {
+                    $questions[$currentQuestionIdx]['question_type'] = QuestionnaireQuestion::TYPE_CHECKBOX;
+                    $questions[$currentQuestionIdx]['options'] = array_values(array_unique(array_merge(
+                        $questions[$currentQuestionIdx]['options'],
+                        $sepOpts
+                    )));
+                    continue;
+                }
+            }
+
+            // 3. Opción individual con viñeta, checkbox, glifo PUA de Word, "o " o letra "a)", "A.", "(a)"
+            if (preg_match('/^(?:[-*–—]|' . self::CHECKBOX_TOKENS . '|o(?=\s+[A-ZÁÉÍÓÚÑ0-9])|\(?[a-zA-Z][\)\.])\s+(.+)$/u', $line, $optMatch)) {
                 $optText = $this->cleanOption($optMatch[1]);
                 if ($optText !== '' && $currentQuestionIdx !== null) {
                     $questions[$currentQuestionIdx]['question_type'] = QuestionnaireQuestion::TYPE_CHECKBOX;
@@ -87,8 +110,7 @@ class QuestionnairePdfParser
                 continue;
             }
 
-            // 3. Detectar encabezado de sección (ej. "1. Información personal" seguido por "1. Nombre completo" o "SECCIÓN 1: ...")
-            $nextLine = $lines[$i + 1] ?? '';
+            // 4. Encabezado de sección explícito o numerado ("1. Información personal" seguido por "1. Nombre completo")
             $isNumberedHeader = preg_match('/^(\d+)\.\s+([^?¿]+)$/u', $line, $secMatch)
                 && preg_match('/^1[\.\)]\s+/u', $nextLine)
                 && mb_strlen($secMatch[2]) <= 70;
@@ -106,53 +128,91 @@ class QuestionnairePdfParser
                 continue;
             }
 
-            // 4. Detectar pregunta numerada ("1. ...", "2) ...") o pregunta con signo "¿...?" o campo con ":"
+            // 5. Pregunta numerada ("1. ...", "2) ...") — detectar también si trae opciones en la misma línea ("1. ¿Fumas? Sí / No")
             if (preg_match('/^(?:\d+[\.\)]\s+)(.+)$/u', $line, $numQ)) {
-                $qText = $this->cleanQuestion($numQ[1]);
+                $parsed = $this->splitInlineQuestionAndOptions($numQ[1]);
+                $qText = $this->cleanQuestion($parsed['question']);
                 if ($qText !== '') {
                     $questions[] = [
                         'question_text' => $this->formatQuestionText($qText, $currentSection),
-                        'question_type' => QuestionnaireQuestion::TYPE_OPEN,
+                        'question_type' => !empty($parsed['options']) ? QuestionnaireQuestion::TYPE_CHECKBOX : QuestionnaireQuestion::TYPE_OPEN,
                         'is_required' => true,
-                        'options' => [],
+                        'options' => $parsed['options'],
                     ];
                     $currentQuestionIdx = count($questions) - 1;
                 }
                 continue;
             }
 
+            // 6. Pregunta con signo "¿...?" — detectar también opciones inline ("¿Entrenas fuerza? (Sí / No)")
             if (str_contains($line, '?') || str_starts_with($line, '¿')) {
-                $qText = $this->cleanQuestion($line);
+                $parsed = $this->splitInlineQuestionAndOptions($line);
+                $qText = $this->cleanQuestion($parsed['question']);
                 if ($qText !== '') {
                     $questions[] = [
                         'question_text' => $this->formatQuestionText($qText, $currentSection),
-                        'question_type' => QuestionnaireQuestion::TYPE_OPEN,
+                        'question_type' => !empty($parsed['options']) ? QuestionnaireQuestion::TYPE_CHECKBOX : QuestionnaireQuestion::TYPE_OPEN,
                         'is_required' => true,
-                        'options' => [],
+                        'options' => $parsed['options'],
                     ];
                     $currentQuestionIdx = count($questions) - 1;
                 }
                 continue;
             }
 
-            // Campo tipo formulario "Nombre completo:" o "Estatura (cm):"
-            if (preg_match('/^.{3,90}:\s*$/u', $line)) {
-                $qText = $this->cleanQuestion(rtrim($line, ': '));
-                if ($qText !== '' && !preg_match('/^(importante|nota|otras preguntas)$/iu', $qText)) {
-                    $questions[] = [
-                        'question_text' => $this->formatQuestionText($qText, $currentSection),
-                        'question_type' => QuestionnaireQuestion::TYPE_OPEN,
-                        'is_required' => true,
-                        'options' => [],
-                    ];
-                    $currentQuestionIdx = count($questions) - 1;
+            // 7. Campo tipo formulario con opciones después de ":" ("Sexo: Masculino / Femenino") o abierto ("Nombre completo:")
+            if (preg_match('/^([^:]{3,90}):\s*(.*)$/u', $line, $colonMatch)) {
+                $label = $this->cleanQuestion($colonMatch[1]);
+                $afterColon = trim($colonMatch[2]);
+                if ($label !== '' && !preg_match('/^(importante|nota|aviso|otras preguntas|instrucciones)$/iu', $label)) {
+                    if ($afterColon === '') {
+                        $questions[] = [
+                            'question_text' => $this->formatQuestionText($label, $currentSection),
+                            'question_type' => QuestionnaireQuestion::TYPE_OPEN,
+                            'is_required' => true,
+                            'options' => [],
+                        ];
+                        $currentQuestionIdx = count($questions) - 1;
+                        continue;
+                    }
+                    $inlineOpts = $this->extractSeparatedOptions($afterColon);
+                    if (count($inlineOpts) >= 2) {
+                        $questions[] = [
+                            'question_text' => $this->formatQuestionText($label, $currentSection),
+                            'question_type' => QuestionnaireQuestion::TYPE_CHECKBOX,
+                            'is_required' => true,
+                            'options' => $inlineOpts,
+                        ];
+                        $currentQuestionIdx = count($questions) - 1;
+                        continue;
+                    }
                 }
-                continue;
             }
 
-            // Si es una nota informativa larga tipo "Importante: ..." no la agregamos como pregunta
+            // 8. Notas informativas -> ignorar
             if (preg_match('/^(importante|nota|aviso|esta secci[oó]n|estas preguntas|otras preguntas)/iu', $line)) {
                 continue;
+            }
+
+            // 9. Líneas cortas sin viñeta justo debajo de una pregunta (cuando el PDF dibuja checkboxes como vectores y no como texto)
+            if ($currentQuestionIdx !== null && $this->looksLikePlainOptionLine($line)) {
+                $plainBatch = [$this->cleanOption($line)];
+                $j = $i + 1;
+                while ($j < $totalLines && $this->looksLikePlainOptionLine($lines[$j])) {
+                    $plainBatch[] = $this->cleanOption($lines[$j]);
+                    $j++;
+                }
+
+                // Solo convertir a opciones si hay al menos 2 opciones seguidas, o si la pregunta ya era checkbox
+                if (count($plainBatch) >= 2 || $questions[$currentQuestionIdx]['question_type'] === QuestionnaireQuestion::TYPE_CHECKBOX) {
+                    $questions[$currentQuestionIdx]['question_type'] = QuestionnaireQuestion::TYPE_CHECKBOX;
+                    $questions[$currentQuestionIdx]['options'] = array_values(array_unique(array_merge(
+                        $questions[$currentQuestionIdx]['options'],
+                        $plainBatch
+                    )));
+                    $i = $j - 1;
+                    continue;
+                }
             }
         }
 
@@ -182,6 +242,95 @@ class QuestionnairePdfParser
         unset($q);
 
         return $questions;
+    }
+
+    /**
+     * Separa una pregunta con opciones en la misma línea, ej:
+     * "¿Actualmente entrenas fuerza? Sí / No" o "¿Nivel? (Principiante / Intermedio / Avanzado)"
+     */
+    private function splitInlineQuestionAndOptions(string $line): array
+    {
+        if (preg_match('/^(.+?\?)\s*\(?([^?]+?)\)?$/u', $line, $m)) {
+            $opts = $this->extractSeparatedOptions($m[2]);
+            if (count($opts) >= 2) {
+                return ['question' => trim($m[1]), 'options' => $opts];
+            }
+        }
+
+        if (preg_match('/^([^:]{4,120}):\s*\(?([^:]+?)\)?$/u', $line, $m)) {
+            $opts = $this->extractSeparatedOptions($m[2]);
+            if (count($opts) >= 2) {
+                return ['question' => trim($m[1]), 'options' => $opts];
+            }
+        }
+
+        return ['question' => $line, 'options' => []];
+    }
+
+    private function looksLikeSeparatedOptionsLine(string $line): bool
+    {
+        if (str_contains($line, '?') || str_starts_with($line, '¿') || preg_match('/^\d+[\.\)]\s+/u', $line)) {
+            return false;
+        }
+        return str_contains($line, '/') || str_contains($line, '|');
+    }
+
+    private function extractSeparatedOptions(string $text): array
+    {
+        $text = trim($text, " ()[]");
+        if (!str_contains($text, '/') && !str_contains($text, '|')) {
+            return [];
+        }
+
+        $parts = preg_split('/\s*[\/|]\s*/u', $text) ?: [];
+        $clean = [];
+        foreach ($parts as $p) {
+            $opt = $this->cleanOption($p);
+            if ($opt !== '' && mb_strlen($opt) <= 60) {
+                $clean[] = $opt;
+            }
+        }
+
+        if (count($clean) < 2 || count($clean) > 10) {
+            return [];
+        }
+
+        // Evitar falsos positivos tipo fechas "10/12/2026"
+        $allNumeric = true;
+        foreach ($clean as $c) {
+            if (!is_numeric($c)) {
+                $allNumeric = false;
+                break;
+            }
+        }
+
+        return $allNumeric ? [] : array_values(array_unique($clean));
+    }
+
+    /**
+     * Detecta si una línea corta sin viñeta es muy probablemente una opción de respuesta
+     * (por ejemplo cuando el PDF tiene casillas vectoriales que no se extraen como texto).
+     */
+    private function looksLikePlainOptionLine(string $line): bool
+    {
+        if (mb_strlen($line) < 2 || mb_strlen($line) > 75) {
+            return false;
+        }
+        if (str_contains($line, '?') || str_starts_with($line, '¿') || str_contains($line, ':')) {
+            return false;
+        }
+        if (preg_match('/^\d+[\.\)]\s+/u', $line)) {
+            return false;
+        }
+        if (preg_match('/^(secci[oó]n|bloque|parte|m[oó]dulo|importante|nota|aviso|esta secci[oó]n|estas preguntas|otras preguntas)/iu', $line)) {
+            return false;
+        }
+        return true;
+    }
+
+    private function stripQuestionNumberPrefix(string $text): string
+    {
+        return trim((string) preg_replace('/^\d+[\.\)]\s+/u', '', trim($text)));
     }
 
     private function cleanQuestion(string $text): string

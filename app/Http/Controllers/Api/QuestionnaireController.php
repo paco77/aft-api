@@ -8,6 +8,7 @@ use App\Models\CoachQuestionnaire;
 use App\Models\QuestionnaireQuestion;
 use App\Models\QuestionnaireResponse;
 use App\Models\User;
+use App\Services\QuestionnaireEvaluationService;
 use App\Services\QuestionnairePdfParser;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -145,16 +146,29 @@ class QuestionnaireController extends Controller
                 'is_active' => array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : $questionnaire->is_active,
             ]);
 
-            $questionnaire->questions()->delete();
+            $existingById = $questionnaire->questions()->get()->keyBy('id');
+            $keptIds = [];
+
             foreach (array_values($validated['questions']) as $index => $qData) {
-                $questionnaire->questions()->create([
+                $payload = [
                     'question_text' => trim($qData['question_text']),
                     'question_type' => $qData['question_type'],
                     'options' => $qData['question_type'] === QuestionnaireQuestion::TYPE_CHECKBOX ? $qData['options'] : null,
                     'is_required' => (bool) ($qData['is_required'] ?? true),
                     'sort_order' => $index,
-                ]);
+                ];
+
+                $incomingId = !empty($qData['id']) ? (int) $qData['id'] : null;
+                if ($incomingId && $existingById->has($incomingId)) {
+                    $existingById->get($incomingId)->update($payload);
+                    $keptIds[] = $incomingId;
+                } else {
+                    $created = $questionnaire->questions()->create($payload);
+                    $keptIds[] = $created->id;
+                }
             }
+
+            $questionnaire->questions()->whereNotIn('id', $keptIds)->delete();
         });
 
         return response()->json($questionnaire->fresh()->load('questions'));
@@ -350,37 +364,31 @@ class QuestionnaireController extends Controller
             }
         }
 
-        $response = QuestionnaireResponse::create([
-            'coach_questionnaire_id' => $questionnaire->id,
-            'client_id' => $clientId,
-            'client_progress_log_id' => $request->input('client_progress_log_id'),
-            'answers' => $structuredAnswers,
-            'submitted_at' => now(),
-        ]);
+        $client = User::findOrFail($clientId);
+        $evaluationService = app(QuestionnaireEvaluationService::class);
 
-        // Si existía una alerta pendiente de revisión para este cliente, marcarla como completada
-        $pendingLogQuery = ClientProgressLog::where('client_id', $clientId)
-            ->where('request_review_questionnaire', true)
-            ->whereNull('review_questionnaire_completed_at');
-
-        if ($request->filled('client_progress_log_id')) {
-            $pendingLogQuery->where('id', $request->input('client_progress_log_id'));
-        } else {
-            $pendingLogQuery->where(function ($q) use ($questionnaire) {
-                $q->where('review_questionnaire_id', $questionnaire->id)
-                  ->orWhereNull('review_questionnaire_id');
-            });
+        try {
+            $saved = $evaluationService->saveForPeriod(
+                $questionnaire,
+                $client,
+                $structuredAnswers,
+                $request->input('period_key'),
+                $request->filled('nutrition_plan_id') ? (int) $request->input('nutrition_plan_id') : null,
+                is_array($request->input('metrics')) ? $request->input('metrics') : []
+            );
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 423);
         }
 
-        $pendingLog = $pendingLogQuery->latest('recorded_at')->latest('id')->first();
-        if ($pendingLog && ($questionnaire->type === CoachQuestionnaire::TYPE_REVIEW || (int) $pendingLog->review_questionnaire_id === (int) $questionnaire->id)) {
-            $pendingLog->update(['review_questionnaire_completed_at' => now()]);
-            if (!$response->client_progress_log_id) {
-                $response->update(['client_progress_log_id' => $pendingLog->id]);
-            }
+        $response = $saved['response'];
+        if ($request->filled('client_progress_log_id') && !$response->client_progress_log_id) {
+            $response->update(['client_progress_log_id' => (int) $request->input('client_progress_log_id')]);
         }
 
-        return response()->json($response->load('client:id,name,email'), 201);
+        return response()->json(
+            $response->fresh()->load(['client:id,name,email', 'nutritionPlan:id,name,total_calories,target_calories']),
+            $saved['was_updated'] ? 200 : 201
+        );
     }
 
     /**

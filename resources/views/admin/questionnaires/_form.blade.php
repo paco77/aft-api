@@ -10,6 +10,7 @@
     if (!is_array($initialQuestions)) {
         if ($isEdit && $questionnaire->questions->isNotEmpty()) {
             $initialQuestions = $questionnaire->questions->map(fn ($q) => [
+                'id' => $q->id,
                 'question_text' => $q->question_text,
                 'question_type' => $q->question_type,
                 'is_required' => (bool) $q->is_required,
@@ -18,6 +19,7 @@
         } else {
             $initialQuestions = [
                 [
+                    'id' => null,
                     'question_text' => '',
                     'question_type' => 'open',
                     'is_required' => true,
@@ -142,7 +144,7 @@
             </div>
         </div>
 
-        <div id="questions_container" class="space-y-4"></div>
+        <div id="questions_container" class="grid grid-cols-1 xl:grid-cols-2 gap-4"></div>
 
         <input type="hidden" name="questions" id="questions_payload">
     </div>
@@ -186,7 +188,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         if (!questions.length) {
             container.innerHTML = `
-                <div class="text-center py-8 border-2 border-dashed border-slate-200 rounded-xl text-xs text-slate-500">
+                <div class="xl:col-span-2 text-center py-8 border-2 border-dashed border-slate-200 rounded-xl text-xs text-slate-500">
                     Agrega al menos una pregunta usando los botones superiores.
                 </div>`;
             syncPayload();
@@ -222,7 +224,7 @@ document.addEventListener('DOMContentLoaded', function () {
                                 + Agregar opción
                             </button>
                         </div>
-                        <div class="space-y-2">${items}</div>
+                        <div class="${q.options.length >= 4 ? 'grid grid-cols-1 sm:grid-cols-2 gap-2' : 'space-y-2'}">${items}</div>
                     </div>`;
             } else {
                 optionsHtml = `
@@ -338,12 +340,12 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     document.getElementById('btn_add_open_q').addEventListener('click', function () {
-        questions.push({ question_text: '', question_type: 'open', is_required: true, options: [] });
+        questions.push({ id: null, question_text: '', question_type: 'open', is_required: true, options: [] });
         renderQuestions();
     });
 
     document.getElementById('btn_add_check_q').addEventListener('click', function () {
-        questions.push({ question_text: '', question_type: 'checkbox', is_required: true, options: ['Opción 1', 'Opción 2'] });
+        questions.push({ id: null, question_text: '', question_type: 'checkbox', is_required: true, options: ['Opción 1', 'Opción 2'] });
         renderQuestions();
     });
 

@@ -151,6 +151,97 @@
                                     </div>
                                 @endif
 
+                                <!-- Respuestas del Cuestionario de esta Evaluación -->
+                                @php
+                                    $evalResponses = $log->questionnaireResponses;
+                                    if ($evalResponses->isEmpty() && isset($responsesByPeriod)) {
+                                        $logPeriodKey = \Carbon\Carbon::parse($log->recorded_at)->format('Y-m');
+                                        $periodMatches = $responsesByPeriod->get($logPeriodKey, collect());
+                                        if ($log->review_questionnaire_id) {
+                                            $evalResponses = $periodMatches->where('coach_questionnaire_id', $log->review_questionnaire_id)->values();
+                                        }
+                                        if ($evalResponses->isEmpty()) {
+                                            $evalResponses = $periodMatches->values();
+                                        }
+                                    }
+                                @endphp
+                                @if($evalResponses->isNotEmpty())
+                                    <div class="space-y-3">
+                                        @foreach($evalResponses as $qResp)
+                                            <details class="group rounded-xl border border-indigo-200/80 bg-indigo-50/40 overflow-hidden" {{ $loop->first ? 'open' : '' }}>
+                                                <summary class="px-4 py-3 flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none hover:bg-indigo-50/80 transition list-none">
+                                                    <div class="flex flex-wrap items-center gap-2">
+                                                        <span class="px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-indigo-600 text-white">
+                                                            Cuestionario
+                                                        </span>
+                                                        <span class="text-sm font-bold text-slate-900">
+                                                            {{ $qResp->questionnaire?->title ?? 'Evaluación respondida' }}
+                                                        </span>
+                                                        <span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-white text-indigo-700 border border-indigo-200">
+                                                            {{ $qResp->period_label }}
+                                                        </span>
+                                                        @if($qResp->nutritionPlan)
+                                                            <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                                Plan: {{ $qResp->nutritionPlan->name ?: 'Plan Nutricional' }}
+                                                            </span>
+                                                        @endif
+                                                    </div>
+                                                    <div class="flex items-center gap-2 text-xs text-slate-500 font-semibold">
+                                                        <span>{{ count($qResp->answers ?? []) }} respuestas · {{ ($qResp->submitted_at ?? $qResp->created_at)->format('d/m/Y h:i A') }}</span>
+                                                        <svg class="w-4 h-4 text-indigo-600 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                                                        </svg>
+                                                    </div>
+                                                </summary>
+
+                                                <div class="px-4 pb-4 pt-2 border-t border-indigo-100 space-y-3 bg-white/80">
+                                                    @php
+                                                        $qMetrics = array_filter([
+                                                            'Adherencia' => $qResp->metric_adherence,
+                                                            'Hambre' => $qResp->metric_hunger,
+                                                            'Digestión' => $qResp->metric_digestion,
+                                                            'Hidratación' => $qResp->metric_hydration,
+                                                            'Energía' => $qResp->metric_energy,
+                                                        ], fn ($v) => $v !== null);
+                                                    @endphp
+                                                    @if(!empty($qMetrics))
+                                                        <div class="flex flex-wrap gap-1.5">
+                                                            @foreach($qMetrics as $mLabel => $mScore)
+                                                                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                                                    {{ $mLabel }}: {{ number_format($mScore, 1) }}/10
+                                                                </span>
+                                                            @endforeach
+                                                        </div>
+                                                    @endif
+
+                                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                                        @foreach(($qResp->answers ?? []) as $ans)
+                                                            <div class="bg-slate-50 rounded-lg p-3 border border-slate-200/70">
+                                                                <p class="text-xs font-bold text-slate-700">{{ $ans['question_text'] ?? 'Pregunta' }}</p>
+                                                                @if(($ans['question_type'] ?? 'open') === 'checkbox')
+                                                                    <div class="flex flex-wrap gap-1.5 mt-1.5">
+                                                                        @forelse(($ans['selected_options'] ?? []) as $opt)
+                                                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50 text-purple-800 border border-purple-200">
+                                                                                &#10003; {{ $opt }}
+                                                                            </span>
+                                                                        @empty
+                                                                            <span class="text-xs text-slate-400 italic">Sin opciones seleccionadas</span>
+                                                                        @endforelse
+                                                                    </div>
+                                                                @else
+                                                                    <p class="text-sm text-slate-800 mt-1 whitespace-pre-line">
+                                                                        {{ !empty($ans['answer_text']) ? $ans['answer_text'] : 'Sin respuesta' }}
+                                                                    </p>
+                                                                @endif
+                                                            </div>
+                                                        @endforeach
+                                                    </div>
+                                                </div>
+                                            </details>
+                                        @endforeach
+                                    </div>
+                                @endif
+
                                 <!-- Progression Photos -->
                                 @if($log->front_photo_path || $log->side_photo_path || $log->back_photo_path)
                                     <div class="space-y-3">

@@ -177,10 +177,10 @@ class QuestionnaireEvaluationService
     {
         $endOfMonth = Carbon::createFromDate($year, $month, 1)->endOfMonth();
 
-        // 1. Plan activo del cliente creado en o antes de terminar ese mes
+        // 1. Plan publicado/vigente del cliente creado en o antes de terminar ese mes
         $planInMonth = NutritionPlan::where('client_id', $clientId)
             ->where('created_at', '<=', $endOfMonth)
-            ->orderByDesc('is_active')
+            ->orderByRaw("CASE WHEN status = 'published' THEN 1 ELSE 0 END DESC")
             ->orderByDesc('created_at')
             ->first();
 
@@ -188,9 +188,9 @@ class QuestionnaireEvaluationService
             return $planInMonth;
         }
 
-        // 2. Fallback al plan activo más reciente del cliente
+        // 2. Fallback al plan más reciente del cliente
         return NutritionPlan::where('client_id', $clientId)
-            ->orderByDesc('is_active')
+            ->orderByRaw("CASE WHEN status = 'published' THEN 1 ELSE 0 END DESC")
             ->orderByDesc('created_at')
             ->first();
     }

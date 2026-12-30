@@ -22,7 +22,7 @@
                     'id' => null,
                     'question_text' => '',
                     'question_type' => 'open',
-                    'is_required' => true,
+                    'is_required' => false,
                     'options' => [],
                 ],
             ];
@@ -237,7 +237,7 @@ document.addEventListener('DOMContentLoaded', function () {
             card.className = 'rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3';
             card.innerHTML = `
                 <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                    <div class="flex items-center gap-2">
+                    <div class="flex items-center gap-2 flex-wrap">
                         <span class="w-6 h-6 rounded-lg ${isCheck ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'} text-xs font-black flex items-center justify-center">
                             ${idx + 1}
                         </span>
@@ -245,6 +245,10 @@ document.addEventListener('DOMContentLoaded', function () {
                             <option value="open" ${!isCheck ? 'selected' : ''}>Pregunta Abierta</option>
                             <option value="checkbox" ${isCheck ? 'selected' : ''}>Opciones con Check</option>
                         </select>
+                        <label class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border ${q.is_required ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-slate-50 border-slate-200 text-slate-600'} text-[11px] font-bold cursor-pointer select-none transition">
+                            <input type="checkbox" data-q-idx="${idx}" class="q-required-toggle rounded border-slate-300 text-rose-600 focus:ring-rose-500 w-3.5 h-3.5" ${q.is_required ? 'checked' : ''}>
+                            <span>Obligatoria</span>
+                        </label>
                     </div>
                     <div class="flex items-center gap-1">
                         <button type="button" data-q-idx="${idx}" class="btn-move-up px-2 py-1 text-xs rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer" ${idx === 0 ? 'disabled style="opacity:.4"' : ''} title="Subir">&uarr;</button>
@@ -281,6 +285,14 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (this.value === 'checkbox' && (!questions[i].options || questions[i].options.length === 0)) {
                     questions[i].options = ['Opción 1', 'Opción 2'];
                 }
+                renderQuestions();
+            });
+        });
+
+        container.querySelectorAll('.q-required-toggle').forEach(el => {
+            el.addEventListener('change', function () {
+                const i = parseInt(this.dataset.qIdx);
+                questions[i].is_required = this.checked;
                 renderQuestions();
             });
         });
@@ -340,12 +352,12 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     document.getElementById('btn_add_open_q').addEventListener('click', function () {
-        questions.push({ id: null, question_text: '', question_type: 'open', is_required: true, options: [] });
+        questions.push({ id: null, question_text: '', question_type: 'open', is_required: false, options: [] });
         renderQuestions();
     });
 
     document.getElementById('btn_add_check_q').addEventListener('click', function () {
-        questions.push({ id: null, question_text: '', question_type: 'checkbox', is_required: true, options: ['Opción 1', 'Opción 2'] });
+        questions.push({ id: null, question_text: '', question_type: 'checkbox', is_required: false, options: ['Opción 1', 'Opción 2'] });
         renderQuestions();
     });
 

@@ -88,6 +88,7 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::patch('questionnaires/{questionnaire}/toggle-active', [\App\Http\Controllers\Admin\QuestionnaireController::class, 'toggleActive'])->name('questionnaires.toggle-active');
     Route::post('questionnaires/{questionnaire}/responses', [\App\Http\Controllers\Admin\QuestionnaireController::class, 'storeResponse'])->name('questionnaires.responses.store');
     Route::patch('questionnaires/{questionnaire}/responses/{response}/toggle-close', [\App\Http\Controllers\Admin\QuestionnaireController::class, 'toggleResponseClose'])->name('questionnaires.responses.toggle-close');
+    Route::patch('questionnaires/responses/{response}/mark-viewed', [\App\Http\Controllers\Admin\QuestionnaireController::class, 'markResponseViewed'])->name('questionnaires.responses.mark-viewed');
     Route::resource('questionnaires', \App\Http\Controllers\Admin\QuestionnaireController::class);
 
     // Rutas para Entrenamientos y Progreso

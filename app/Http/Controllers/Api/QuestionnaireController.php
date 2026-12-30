@@ -35,7 +35,7 @@ class QuestionnaireController extends Controller
             $query->where('type', $type);
         }
 
-        if ($user->role === 'client') {
+        if (in_array($user->role, ['client', 'usuario'], true)) {
             if (!$user->coach_id) {
                 return response()->json([]);
             }
@@ -79,8 +79,14 @@ class QuestionnaireController extends Controller
     {
         $user = $request->user();
 
-        if ($user->role === 'client') {
-            if ((int) $questionnaire->coach_id !== (int) $user->coach_id || !$questionnaire->is_active) {
+        if (in_array($user->role, ['client', 'usuario'], true)) {
+            $hasPendingAlert = ClientProgressLog::where('client_id', $user->id)
+                ->where('review_questionnaire_id', $questionnaire->id)
+                ->where('request_review_questionnaire', true)
+                ->whereNull('review_questionnaire_completed_at')
+                ->exists();
+            $belongsToCoach = $user->coach_id && (int) $questionnaire->coach_id === (int) $user->coach_id;
+            if ((!$belongsToCoach && !$hasPendingAlert) || !$questionnaire->is_active) {
                 return response()->json(['message' => 'No tienes acceso a este cuestionario.'], 403);
             }
         } elseif ($user->role === 'coach' && (int) $questionnaire->coach_id !== (int) $user->id) {
@@ -115,7 +121,7 @@ class QuestionnaireController extends Controller
                     'question_text' => trim($qData['question_text']),
                     'question_type' => $qData['question_type'],
                     'options' => $qData['question_type'] === QuestionnaireQuestion::TYPE_CHECKBOX ? $qData['options'] : null,
-                    'is_required' => (bool) ($qData['is_required'] ?? true),
+                    'is_required' => (bool) ($qData['is_required'] ?? false),
                     'sort_order' => $index,
                 ]);
             }
@@ -154,7 +160,7 @@ class QuestionnaireController extends Controller
                     'question_text' => trim($qData['question_text']),
                     'question_type' => $qData['question_type'],
                     'options' => $qData['question_type'] === QuestionnaireQuestion::TYPE_CHECKBOX ? $qData['options'] : null,
-                    'is_required' => (bool) ($qData['is_required'] ?? true),
+                    'is_required' => (bool) ($qData['is_required'] ?? false),
                     'sort_order' => $index,
                 ];
 
@@ -252,7 +258,7 @@ class QuestionnaireController extends Controller
                         'question_text' => trim($qData['question_text']),
                         'question_type' => $qData['question_type'],
                         'options' => $qData['question_type'] === QuestionnaireQuestion::TYPE_CHECKBOX ? $qData['options'] : null,
-                        'is_required' => (bool) ($qData['is_required'] ?? true),
+                        'is_required' => (bool) ($qData['is_required'] ?? false),
                         'sort_order' => $index,
                     ]);
                 }
@@ -282,8 +288,18 @@ class QuestionnaireController extends Controller
         $user = $request->user();
         $questionnaire->load('questions');
 
-        if ($user->role === 'client') {
-            if ((int) $questionnaire->coach_id !== (int) $user->coach_id || !$questionnaire->is_active) {
+        $isClientUser = in_array($user->role, ['client', 'usuario'], true);
+
+        if ($isClientUser) {
+            $hasPendingAlertForQuestionnaire = ClientProgressLog::where('client_id', $user->id)
+                ->where('review_questionnaire_id', $questionnaire->id)
+                ->where('request_review_questionnaire', true)
+                ->whereNull('review_questionnaire_completed_at')
+                ->exists();
+
+            $belongsToCoach = $user->coach_id && (int) $questionnaire->coach_id === (int) $user->coach_id;
+
+            if ((!$belongsToCoach && !$hasPendingAlertForQuestionnaire) || !$questionnaire->is_active) {
                 return response()->json(['message' => 'No tienes acceso a este cuestionario.'], 403);
             }
             $clientId = $user->id;
@@ -300,7 +316,7 @@ class QuestionnaireController extends Controller
 
         $request->validate([
             'client_progress_log_id' => 'nullable|integer|exists:client_progress_logs,id',
-            'answers' => 'required|array',
+            'answers' => 'present|array',
         ]);
 
         // Soporta mapa { question_id: valor } o lista [{ question_id, answer_text, selected_options }]
@@ -323,8 +339,8 @@ class QuestionnaireController extends Controller
                     ? $raw['selected_options']
                     : (is_array($raw) ? $raw : []);
 
-                $selected = array_values(array_filter(array_map('trim', (array) $selectedRaw), fn ($v) => $v !== ''));
-                $allowedOptions = is_array($question->options) ? $question->options : [];
+                $selected = array_values(array_filter(array_map(fn ($v) => trim((string) $v), (array) $selectedRaw), fn ($v) => $v !== ''));
+                $allowedOptions = array_values(array_filter(array_map(fn ($v) => trim((string) $v), is_array($question->options) ? $question->options : []), fn ($v) => $v !== ''));
                 $selected = array_values(array_intersect($selected, $allowedOptions));
 
                 if ($question->is_required && count($selected) === 0) {

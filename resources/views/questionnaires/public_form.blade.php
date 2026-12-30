@@ -108,6 +108,11 @@
                                         {{ $sectionLabel }}
                                     </span>
                                 @endif
+                                @if($q->is_required)
+                                    <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                        * Obligatoria
+                                    </span>
+                                @endif
                                 <span class="ml-auto text-[11px] font-semibold {{ $q->question_type === 'checkbox' ? 'text-purple-600 bg-purple-50 border border-purple-200' : 'text-blue-600 bg-blue-50 border border-blue-200' }} px-2.5 py-0.5 rounded-full">
                                     {{ $q->question_type === 'checkbox' ? 'Selecciona una o más' : 'Respuesta abierta' }}
                                 </span>

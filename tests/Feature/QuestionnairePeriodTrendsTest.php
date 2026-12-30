@@ -271,5 +271,33 @@ class QuestionnairePeriodTrendsTest extends TestCase
             ->assertJsonPath('has_pending_review', true)
             ->assertJsonCount(1, 'pending_reviews')
             ->assertJsonPath('pending_reviews.0.questionnaire.id', $questionnaire->id);
+
+        // Cuando el cliente contesta el cuestionario, aparece la alerta en el panel del coach
+        $submitUrl = URL::signedRoute('questionnaires.public.submit', [
+            'questionnaire' => $questionnaire->id,
+            'client' => $client->id,
+            'period' => '2026-12',
+        ], absolute: false);
+
+        $this->post($submitUrl, [
+            'period_key' => '2026-12',
+            'answers' => [$questionnaire->questions()->first()->id => 'Muy bien'],
+        ])->assertOk();
+
+        $this->actingAs($coach)
+            ->get(route('admin.users.index'))
+            ->assertOk()
+            ->assertSee('¡Un cliente contestó un cuestionario!')
+            ->assertSee('Check-in Mensual App');
+
+        // Al abrir el cuestionario, la alerta se marca como vista automáticamente
+        $this->actingAs($coach)
+            ->get(route('admin.questionnaires.show', $questionnaire))
+            ->assertOk();
+
+        $this->actingAs($coach)
+            ->get(route('admin.users.index'))
+            ->assertOk()
+            ->assertDontSee('¡Un cliente contestó un cuestionario!');
     }
 }

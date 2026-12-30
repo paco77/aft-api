@@ -24,6 +24,7 @@ class QuestionnaireResponse extends Model
         'metric_energy',
         'answers',
         'submitted_at',
+        'coach_viewed_at',
     ];
 
     protected $casts = [
@@ -38,6 +39,7 @@ class QuestionnaireResponse extends Model
         'metric_energy' => 'float',
         'answers' => 'array',
         'submitted_at' => 'datetime',
+        'coach_viewed_at' => 'datetime',
     ];
 
     public function questionnaire()
@@ -58,6 +60,11 @@ class QuestionnaireResponse extends Model
     public function nutritionPlan()
     {
         return $this->belongsTo(NutritionPlan::class, 'nutrition_plan_id');
+    }
+
+    public function scopeUnreadByCoach($query)
+    {
+        return $query->whereNull('coach_viewed_at');
     }
 
     public function getPeriodLabelAttribute(): string

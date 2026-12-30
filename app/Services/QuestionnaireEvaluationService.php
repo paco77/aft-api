@@ -74,7 +74,8 @@ class QuestionnaireEvaluationService
         array $structuredAnswers,
         ?string $periodKey = null,
         ?int $nutritionPlanId = null,
-        array $explicitMetrics = []
+        array $explicitMetrics = [],
+        bool $submittedByCoach = false
     ): array {
         $period = $this->resolvePeriod($periodKey);
 
@@ -112,6 +113,7 @@ class QuestionnaireEvaluationService
             $resolvedPlanId,
             $metrics,
             $structuredAnswers,
+            $submittedByCoach,
             &$wasUpdated
         ) {
             $payload = [
@@ -126,6 +128,7 @@ class QuestionnaireEvaluationService
                 'metric_energy' => $metrics['energy'],
                 'answers' => $structuredAnswers,
                 'submitted_at' => now(),
+                'coach_viewed_at' => $submittedByCoach ? now() : null,
             ];
 
             if ($existing) {

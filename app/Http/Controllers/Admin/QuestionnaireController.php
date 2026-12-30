@@ -97,6 +97,11 @@ class QuestionnaireController extends Controller
     {
         $this->authorizeAccess($questionnaire);
 
+        // Marcar como vistas por el coach las respuestas nuevas de este cuestionario
+        QuestionnaireResponse::where('coach_questionnaire_id', $questionnaire->id)
+            ->whereNull('coach_viewed_at')
+            ->update(['coach_viewed_at' => now()]);
+
         $questionnaire->load([
             'coach',
             'questions',
@@ -391,7 +396,8 @@ class QuestionnaireController extends Controller
                 $structuredAnswers,
                 $validated['period_key'] ?? null,
                 null,
-                $validated['metrics'] ?? []
+                $validated['metrics'] ?? [],
+                true
             );
         } catch (\InvalidArgumentException $e) {
             return back()->withErrors(['period_key' => $e->getMessage()])->withInput();
@@ -426,6 +432,22 @@ class QuestionnaireController extends Controller
             : "Evaluación de {$response->period_label} reabierta (el cliente puede editarla nuevamente).";
 
         return back()->with('success', $msg);
+    }
+
+    /**
+     * Marca una alerta de cuestionario respondido como vista/descartada por el coach.
+     */
+    public function markResponseViewed(QuestionnaireResponse $response)
+    {
+        $questionnaire = $response->questionnaire;
+        if (!$questionnaire) {
+            abort(404);
+        }
+        $this->authorizeAccess($questionnaire);
+
+        $response->update(['coach_viewed_at' => now()]);
+
+        return back();
     }
 
     private function validateQuestionnairePayload(Request $request): array
@@ -492,7 +514,7 @@ class QuestionnaireController extends Controller
                 'question_text' => trim($qData['question_text']),
                 'question_type' => $qData['question_type'],
                 'options' => $qData['question_type'] === QuestionnaireQuestion::TYPE_CHECKBOX ? $qData['options'] : null,
-                'is_required' => (bool) ($qData['is_required'] ?? true),
+                'is_required' => (bool) ($qData['is_required'] ?? false),
                 'sort_order' => $index,
             ];
 

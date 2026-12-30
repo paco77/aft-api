@@ -309,12 +309,28 @@
                     @endif
 
                     @if(in_array(auth()->user()->role, ['admin', 'super_admin', 'coach']))
+                    @php
+                        $coachUnreadResponsesQuery = \App\Models\QuestionnaireResponse::with(['client:id,name', 'questionnaire:id,title,coach_id'])
+                            ->whereNull('coach_viewed_at');
+                        if (auth()->user()->role === 'coach') {
+                            $coachUnreadResponsesQuery->whereHas('questionnaire', fn ($q) => $q->where('coach_id', auth()->id()));
+                        }
+                        $coachUnreadResponses = $coachUnreadResponsesQuery->latest('submitted_at')->latest('id')->take(5)->get();
+                        $coachUnreadCount = (clone $coachUnreadResponsesQuery)->count();
+                    @endphp
                     <a href="{{ route('admin.questionnaires.index') }}"
-                        class="flex items-center gap-3 py-2.5 px-3 rounded-lg text-sm font-medium transition duration-150 {{ request()->routeIs('admin.questionnaires.*') ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
-                        <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                        </svg>
-                        <span>Cuestionarios</span>
+                        class="flex items-center justify-between gap-2 py-2.5 px-3 rounded-lg text-sm font-medium transition duration-150 {{ request()->routeIs('admin.questionnaires.*') ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
+                        <span class="flex items-center gap-3">
+                            <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                            </svg>
+                            <span>Cuestionarios</span>
+                        </span>
+                        @if($coachUnreadCount > 0)
+                            <span class="px-2 py-0.5 text-[11px] font-extrabold rounded-full bg-rose-500 text-white shadow-xs">
+                                {{ $coachUnreadCount }}
+                            </span>
+                        @endif
                     </a>
                     @endif
 
@@ -445,6 +461,55 @@
                                 window.open("{!! session('whatsapp_url') !!}", "_blank");
                             });
                         </script>
+                    @endif
+
+                    @if (auth()->check() && in_array(auth()->user()->role, ['admin', 'super_admin', 'coach']) && isset($coachUnreadResponses) && $coachUnreadResponses->isNotEmpty())
+                        <div class="bg-gradient-to-r from-indigo-600 via-violet-600 to-indigo-700 text-white rounded-2xl p-4 shadow-lg space-y-2.5">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2.5">
+                                    <span class="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                                        <svg class="w-5 h-5 text-amber-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                                        </svg>
+                                    </span>
+                                    <div>
+                                        <p class="text-sm font-extrabold">
+                                            {{ $coachUnreadCount === 1 ? '¡Un cliente contestó un cuestionario!' : "¡Tienes {$coachUnreadCount} cuestionarios recién contestados!" }}
+                                        </p>
+                                        <p class="text-xs text-indigo-100">Revisa las respuestas nuevas de tus clientes.</p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="space-y-1.5">
+                                @foreach($coachUnreadResponses as $uResp)
+                                    <div class="bg-white/10 border border-white/15 rounded-xl px-3.5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                        <div class="text-xs">
+                                            <strong class="text-white">{{ $uResp->client->name ?? 'Cliente' }}</strong>
+                                            <span class="text-indigo-100">contestó</span>
+                                            <strong class="text-amber-200">«{{ $uResp->questionnaire->title ?? 'Cuestionario' }}»</strong>
+                                            <span class="text-indigo-200">({{ $uResp->period_label }} · {{ ($uResp->submitted_at ?? $uResp->created_at)->diffForHumans() }})</span>
+                                        </div>
+                                        <div class="flex items-center gap-2 shrink-0">
+                                            @if($uResp->questionnaire)
+                                                <a href="{{ route('admin.questionnaires.show', ['questionnaire' => $uResp->questionnaire->id, 'trend_client_id' => $uResp->client_id]) }}"
+                                                    class="px-3 py-1 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 text-xs font-extrabold transition">
+                                                    Ver respuestas &rarr;
+                                                </a>
+                                            @endif
+                                            <form action="{{ route('admin.questionnaires.responses.mark-viewed', $uResp) }}" method="POST" class="inline">
+                                                @csrf
+                                                @method('PATCH')
+                                                <button type="submit"
+                                                    class="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition cursor-pointer">
+                                                    Descartar
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
                     @endif
 
                     @if (auth()->check() && auth()->user()->role === 'client')

@@ -73,7 +73,7 @@ class QuestionnairePdfParser
                     $questions[] = [
                         'question_text' => $this->formatQuestionText($this->cleanQuestion($beforeBox), $currentSection),
                         'question_type' => QuestionnaireQuestion::TYPE_CHECKBOX,
-                        'is_required' => true,
+                        'is_required' => false,
                         'options' => $inlineOpts,
                     ];
                     $currentQuestionIdx = count($questions) - 1;
@@ -136,7 +136,7 @@ class QuestionnairePdfParser
                     $questions[] = [
                         'question_text' => $this->formatQuestionText($qText, $currentSection),
                         'question_type' => !empty($parsed['options']) ? QuestionnaireQuestion::TYPE_CHECKBOX : QuestionnaireQuestion::TYPE_OPEN,
-                        'is_required' => true,
+                        'is_required' => false,
                         'options' => $parsed['options'],
                     ];
                     $currentQuestionIdx = count($questions) - 1;
@@ -152,7 +152,7 @@ class QuestionnairePdfParser
                     $questions[] = [
                         'question_text' => $this->formatQuestionText($qText, $currentSection),
                         'question_type' => !empty($parsed['options']) ? QuestionnaireQuestion::TYPE_CHECKBOX : QuestionnaireQuestion::TYPE_OPEN,
-                        'is_required' => true,
+                        'is_required' => false,
                         'options' => $parsed['options'],
                     ];
                     $currentQuestionIdx = count($questions) - 1;
@@ -169,7 +169,7 @@ class QuestionnairePdfParser
                         $questions[] = [
                             'question_text' => $this->formatQuestionText($label, $currentSection),
                             'question_type' => QuestionnaireQuestion::TYPE_OPEN,
-                            'is_required' => true,
+                            'is_required' => false,
                             'options' => [],
                         ];
                         $currentQuestionIdx = count($questions) - 1;
@@ -180,7 +180,7 @@ class QuestionnairePdfParser
                         $questions[] = [
                             'question_text' => $this->formatQuestionText($label, $currentSection),
                             'question_type' => QuestionnaireQuestion::TYPE_CHECKBOX,
-                            'is_required' => true,
+                            'is_required' => false,
                             'options' => $inlineOpts,
                         ];
                         $currentQuestionIdx = count($questions) - 1;
@@ -223,7 +223,7 @@ class QuestionnairePdfParser
                     $questions[] = [
                         'question_text' => $this->cleanQuestion($line),
                         'question_type' => QuestionnaireQuestion::TYPE_OPEN,
-                        'is_required' => true,
+                        'is_required' => false,
                         'options' => [],
                     ];
                 }

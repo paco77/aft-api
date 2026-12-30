@@ -103,6 +103,16 @@ class PublicQuestionnaireController extends Controller
                 $allowedOptions = is_array($question->options) ? $question->options : [];
                 $selected = array_values(array_intersect($selected, $allowedOptions));
 
+                if ($question->is_required && count($selected) === 0) {
+                    return redirect()
+                        ->to(URL::signedRoute('questionnaires.public.show', [
+                            'questionnaire' => $questionnaire->id,
+                            'client' => $client->id,
+                            'period' => $periodKey ?: now()->format('Y-m'),
+                        ], absolute: false))
+                        ->with('error', "Debes seleccionar al menos una opción en la pregunta obligatoria: \"{$question->question_text}\".");
+                }
+
                 $structuredAnswers[] = [
                     'question_id' => $question->id,
                     'question_text' => $question->question_text,
@@ -112,6 +122,16 @@ class PublicQuestionnaireController extends Controller
                 ];
             } else {
                 $text = is_string($val) ? trim($val) : '';
+
+                if ($question->is_required && $text === '') {
+                    return redirect()
+                        ->to(URL::signedRoute('questionnaires.public.show', [
+                            'questionnaire' => $questionnaire->id,
+                            'client' => $client->id,
+                            'period' => $periodKey ?: now()->format('Y-m'),
+                        ], absolute: false))
+                        ->with('error', "La pregunta obligatoria \"{$question->question_text}\" no puede quedar vacía.");
+                }
 
                 $structuredAnswers[] = [
                     'question_id' => $question->id,

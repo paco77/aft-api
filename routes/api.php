@@ -81,6 +81,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // Cuestionarios Base (Nuevos Clientes) y de Revisión
     Route::get('/questionnaires/pending-alerts', [\App\Http\Controllers\Api\QuestionnaireController::class, 'pendingAlerts']);
+    Route::get('/questionnaires/coach-pending-reviews', [\App\Http\Controllers\Api\QuestionnaireController::class, 'coachPendingReviews']);
+    Route::match(['post', 'patch'], '/questionnaire-responses/{response}/mark-reviewed', [\App\Http\Controllers\Api\QuestionnaireController::class, 'markResponseReviewed']);
     Route::post('/clients/{client}/send-questionnaire-alert', [\App\Http\Controllers\Api\QuestionnaireController::class, 'sendAlert']);
     Route::post('/questionnaires/import-pdf', [\App\Http\Controllers\Api\QuestionnaireController::class, 'importPdf']);
     Route::get('/questionnaires/{questionnaire}/responses', [\App\Http\Controllers\Api\QuestionnaireController::class, 'responses']);

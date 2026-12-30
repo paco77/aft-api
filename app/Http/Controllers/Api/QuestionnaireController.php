@@ -515,6 +515,86 @@ class QuestionnaireController extends Controller
     }
 
     /**
+     * Devuelve los cuestionarios contestados por clientes que el coach aún no ha marcado como revisados.
+     */
+    public function coachPendingReviews(Request $request)
+    {
+        $user = $request->user();
+        if (!in_array($user->role, ['admin', 'super_admin', 'coach'], true)) {
+            return response()->json(['count' => 0, 'items' => []]);
+        }
+
+        $query = QuestionnaireResponse::with([
+            'questionnaire:id,coach_id,title,type',
+            'client:id,coach_id,name,email,profile_photo_path',
+        ])
+            ->whereNull('coach_viewed_at')
+            ->latest('submitted_at')
+            ->latest('id');
+
+        if ($user->role === 'coach') {
+            $query->where(function ($q) use ($user) {
+                $q->whereHas('questionnaire', fn ($qq) => $qq->where('coach_id', $user->id))
+                    ->orWhereHas('client', fn ($cq) => $cq->where('coach_id', $user->id));
+            });
+        }
+
+        $responses = $query->limit(30)->get();
+
+        $items = $responses->map(function (QuestionnaireResponse $resp) {
+            return [
+                'id' => $resp->id,
+                'questionnaire_id' => $resp->coach_questionnaire_id,
+                'questionnaire_title' => $resp->questionnaire?->title ?? 'Cuestionario',
+                'questionnaire_type' => $resp->questionnaire?->type ?? 'onboarding',
+                'questionnaire_type_label' => $resp->questionnaire?->type_label ?? 'Cuestionario',
+                'client_id' => $resp->client_id,
+                'client_name' => $resp->client?->name ?? 'Cliente',
+                'client_email' => $resp->client?->email,
+                'period_key' => $resp->period_key,
+                'submitted_at' => $resp->submitted_at?->toIso8601String(),
+                'answers' => $resp->answers ?? [],
+            ];
+        })->values();
+
+        return response()->json([
+            'count' => $items->count(),
+            'items' => $items,
+        ]);
+    }
+
+    /**
+     * Marca una respuesta de cuestionario como revisada por el coach.
+     */
+    public function markResponseReviewed(Request $request, QuestionnaireResponse $response)
+    {
+        $user = $request->user();
+        if (!in_array($user->role, ['admin', 'super_admin', 'coach'], true)) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+
+        $response->loadMissing(['questionnaire:id,coach_id', 'client:id,coach_id']);
+
+        if ($user->role === 'coach') {
+            $ownsQuestionnaire = (int) ($response->questionnaire?->coach_id ?? 0) === (int) $user->id;
+            $ownsClient = (int) ($response->client?->coach_id ?? 0) === (int) $user->id;
+            if (!$ownsQuestionnaire && !$ownsClient) {
+                return response()->json(['message' => 'Unauthorized'], 403);
+            }
+        }
+
+        $response->update([
+            'coach_viewed_at' => now(),
+        ]);
+
+        return response()->json([
+            'id' => $response->id,
+            'coach_viewed_at' => $response->coach_viewed_at?->toIso8601String(),
+            'message' => 'Cuestionario marcado como revisado.',
+        ]);
+    }
+
+    /**
      * Consultar respuestas de un cuestionario.
      */
     public function responses(Request $request, CoachQuestionnaire $questionnaire)

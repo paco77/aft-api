@@ -15,9 +15,13 @@ Route::get('/', function () {
     return view('welcome', compact('settings'));
 })->name('landing.home');
 
-// Política de Privacidad (pública para web, Google Play y App Store)
+// Política de Privacidad y Solicitud de Eliminación de Cuenta (públicas para web, Google Play y App Store)
 Route::view('/privacidad', 'privacy')->name('privacy');
 Route::view('/privacy', 'privacy');
+Route::get('/eliminar-cuenta', [\App\Http\Controllers\AccountDeletionController::class, 'show'])->name('account-deletion.show');
+Route::post('/eliminar-cuenta', [\App\Http\Controllers\AccountDeletionController::class, 'store'])->name('account-deletion.store');
+Route::get('/delete-account', [\App\Http\Controllers\AccountDeletionController::class, 'show']);
+Route::post('/delete-account', [\App\Http\Controllers\AccountDeletionController::class, 'store']);
 
 // Rutas de Autenticación
 Route::get('/login', [App\Http\Controllers\Auth\LoginController::class , 'showLoginForm'])->name('login');

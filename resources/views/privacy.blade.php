@@ -102,7 +102,7 @@
                     <p>Conservamos tus datos mientras tu cuenta permanezca activa. Puedes solicitar la eliminación permanente de tu cuenta y de toda tu información personal en cualquier momento mediante dos vías:</p>
                     <ul class="space-y-2 pl-4 list-disc marker:text-indigo-400">
                         <li><strong class="text-white">Dentro de la app:</strong> Desde la sección de configuración de tu perfil (opción <em>Eliminar cuenta</em>).</li>
-                        <li><strong class="text-white">Vía web / correo electrónico:</strong> Enviando una solicitud a <a href="mailto:eduardocodgo@gmail.com" class="text-indigo-300 hover:text-indigo-200 underline font-semibold">eduardocodgo@gmail.com</a> indicando el correo asociado a tu cuenta. Tu solicitud será procesada y tus datos serán eliminados en un plazo máximo de <strong class="text-white">30 días</strong>.</li>
+                        <li><strong class="text-white">Vía web / correo electrónico:</strong> Completando el <a href="{{ route('account-deletion.show') }}" class="text-indigo-300 hover:text-indigo-200 underline font-semibold">formulario de solicitud de eliminación de cuenta</a> o enviando una solicitud a <a href="mailto:eduardocodgo@gmail.com" class="text-indigo-300 hover:text-indigo-200 underline font-semibold">eduardocodgo@gmail.com</a> indicando el correo asociado a tu cuenta. Tu solicitud será procesada y tus datos serán eliminados en un plazo máximo de <strong class="text-white">30 días</strong>.</li>
                     </ul>
                 </section>
 

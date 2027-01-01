@@ -1015,7 +1015,7 @@
                         <a class="font-body-md text-xs sm:text-body-md text-on-surface-variant hover:text-primary transition-colors" href="#modulos">Todos los Módulos</a>
                         <a class="font-body-md text-xs sm:text-body-md text-on-surface-variant hover:text-primary transition-colors" href="#roles">Precios y Planes</a>
                         <a class="font-body-md text-xs sm:text-body-md text-on-surface-variant hover:text-primary transition-colors" href="#">Términos del Servicio</a>
-                        <a class="font-body-md text-xs sm:text-body-md text-on-surface-variant hover:text-primary transition-colors" href="#">Aviso de Privacidad</a>
+                        <a class="font-body-md text-xs sm:text-body-md text-on-surface-variant hover:text-primary transition-colors" href="{{ route('privacy') }}">Aviso de Privacidad</a>
                         <a class="font-body-md text-xs sm:text-body-md text-on-surface-variant hover:text-primary transition-colors" href="#">Seguridad &amp; Cifrado</a>
                     </div>
                 </div>
@@ -1025,7 +1025,7 @@
             <div class="pt-6 sm:pt-8 border-t border-outline-variant/10 flex flex-col md:flex-row items-center justify-between gap-4 text-center md:text-left">
                 <span class="font-body-sm text-xs sm:text-body-sm text-on-surface-variant">© {{ date('Y') }} AF Training Technologies Inc. Todos los derechos reservados.</span>
                 <div class="flex items-center gap-4 sm:gap-space-lg">
-                    <a class="font-body-sm text-xs sm:text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" href="#">Privacidad</a>
+                    <a class="font-body-sm text-xs sm:text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" href="{{ route('privacy') }}">Privacidad</a>
                     <a class="font-body-sm text-xs sm:text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" href="#">Términos</a>
                     <a class="font-body-sm text-xs sm:text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" href="#">Seguridad</a>
                 </div>

@@ -15,6 +15,10 @@ Route::get('/', function () {
     return view('welcome', compact('settings'));
 })->name('landing.home');
 
+// Política de Privacidad (pública para web, Google Play y App Store)
+Route::view('/privacidad', 'privacy')->name('privacy');
+Route::view('/privacy', 'privacy');
+
 // Rutas de Autenticación
 Route::get('/login', [App\Http\Controllers\Auth\LoginController::class , 'showLoginForm'])->name('login');
 Route::post('/login', [App\Http\Controllers\Auth\LoginController::class , 'login']);

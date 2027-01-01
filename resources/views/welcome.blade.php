@@ -1026,7 +1026,7 @@
                 <span class="font-body-sm text-xs sm:text-body-sm text-on-surface-variant">© {{ date('Y') }} AF Training Technologies Inc. Todos los derechos reservados.</span>
                 <div class="flex items-center gap-4 sm:gap-space-lg">
                     <a class="font-body-sm text-xs sm:text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" href="{{ route('privacy') }}">Privacidad</a>
-                    <a class="font-body-sm text-xs sm:text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" href="#">Términos</a>
+                    <a class="font-body-sm text-xs sm:text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" href="{{ route('terms') }}">Términos</a>
                     <a class="font-body-sm text-xs sm:text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" href="#">Seguridad</a>
                 </div>
             </div>
